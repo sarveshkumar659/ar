@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Crease &amp; Crowd</string>
+    <string name="app_subtitle">IPL T20 MATCH-DAY CRICKET</string>
+    <string name="app_description">Step onto the floodlit IPL turf, read the bowler out of the hand, deploy your Impact Player, and smash the target under lights.</string>
+    <string name="cd_stadium_viewport">3D Cricket Stadium Viewport</string>
+    <string name="cd_mute_audio">Mute stadium audio</string>
+    <string name="cd_unmute_audio">Unmute stadium audio</string>
+    <string name="cd_pause_match">Pause match</string>
+    <string name="cd_cycle_camera">Switch 3D Stadium Camera</string>
+    <string name="cd_close_leaderboard">Close high scores</string>
+    <string name="cd_trophy">Trophy</string>
+</resources>

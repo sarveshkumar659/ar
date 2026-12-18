@@ -1,0 +1,6 @@
+{
+  "name": "Crease & Crowd",
+  "description": "3D Android cricket match-day game with 10 IPL squads, live batting timing meter, procedural crowd sound effects, and a saved high-score board.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
