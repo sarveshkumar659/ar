@@ -204,7 +204,9 @@ fun MatchOverModal(
     onPlayAgain: () -> Unit,
     onChangeSquad: () -> Unit,
     onGoHome: () -> Unit,
-    onOpenLeaderboard: () -> Unit
+    onOpenLeaderboard: () -> Unit,
+    onOpenStats: () -> Unit,
+    onContinueTournament: () -> Unit
 ) {
     BackHandler(onBack = onGoHome)
 
@@ -406,6 +408,42 @@ fun MatchOverModal(
                             )
                         }
                     }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    Surface(
+                        onClick = onOpenStats,
+                        shape = RoundedCornerShape(10.dp),
+                        color = StadiumColors.CardElevated,
+                        border = BorderStroke(1.dp, StadiumColors.AmberGold.copy(alpha = 0.45f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("view_match_stats_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Assessment,
+                                contentDescription = stringResource(R.string.cd_view_match_stats),
+                                tint = StadiumColors.AmberGold,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "View Match Statistics (RR · Econ · Dot % · Wickets)",
+                                fontFamily = BodyFontFamily,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                 }
 
                 HorizontalDivider(color = StadiumColors.BorderSubtle)
@@ -571,20 +609,44 @@ fun MatchOverModal(
 
                     Spacer(modifier = Modifier.weight(1f))
 
-                    Button(
-                        onClick = onPlayAgain,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = StadiumColors.AmberGold,
-                            contentColor = Color(0xFF090D16)
-                        ),
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier
-                            .height(48.dp)
-                            .testTag("play_again_button")
-                    ) {
-                        Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(5.dp))
-                        Text("Play Again", fontFamily = BodyFontFamily, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    if (state.isTournamentMatch) {
+                        val completedTourney = state.tournament?.stage == com.example.game.TournamentStage.COMPLETED
+                        Button(
+                            onClick = onContinueTournament,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = StadiumColors.AmberGold,
+                                contentColor = Color(0xFF090D16)
+                            ),
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("continue_tournament_button")
+                        ) {
+                            Icon(Icons.Filled.EmojiEvents, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = if (completedTourney) "Trophy Ceremony" else "Tournament Hub",
+                                fontFamily = BodyFontFamily,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    } else {
+                        Button(
+                            onClick = onPlayAgain,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = StadiumColors.AmberGold,
+                                contentColor = Color(0xFF090D16)
+                            ),
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("play_again_button")
+                        ) {
+                            Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text("Play Again", fontFamily = BodyFontFamily, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }

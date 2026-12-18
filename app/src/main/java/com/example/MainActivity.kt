@@ -32,9 +32,12 @@ import com.example.ui.components.BroadcastHud
 import com.example.ui.components.HighScoreModal
 import com.example.ui.components.HomeScreen
 import com.example.ui.components.MatchOverModal
+import com.example.ui.components.MatchStatsScreen
 import com.example.ui.components.PauseModal
 import com.example.ui.components.ScorecardBottomSheet
 import com.example.ui.components.TitleOverlay
+import com.example.ui.components.TournamentHubScreen
+import com.example.ui.components.TrophyCeremonyScreen
 import com.example.ui.theme.CreaseAndCrowdTheme
 import com.example.ui.theme.StadiumColors
 
@@ -81,6 +84,7 @@ fun CreaseAndCrowdApp(viewModel: CricketViewModel = viewModel()) {
                 state = state,
                 onQuickStart = viewModel::quickStartMode,
                 onOpenSetup = viewModel::openMatchSetup,
+                onOpenTournament = viewModel::openTournamentHub,
                 onOpenLeaderboard = viewModel::openLeaderboard,
                 onOpenScorecard = viewModel::openScorecard,
                 onToggleMute = viewModel::toggleMute
@@ -138,7 +142,40 @@ fun CreaseAndCrowdApp(viewModel: CricketViewModel = viewModel()) {
                 onPlayAgain = viewModel::startNewMatch,
                 onChangeSquad = viewModel::quitToTitle,
                 onGoHome = viewModel::goHome,
-                onOpenLeaderboard = viewModel::openLeaderboard
+                onOpenLeaderboard = viewModel::openLeaderboard,
+                onOpenStats = viewModel::openMatchStats,
+                onContinueTournament = viewModel::continueFromTournamentMatch
+            )
+        }
+
+        if (state.phase == GamePhase.MATCH_STATS && !state.showLeaderboard && !state.showScorecard) {
+            MatchStatsScreen(
+                state = state,
+                onBackToSummary = viewModel::closeMatchStats,
+                onPlayAgain = viewModel::startNewMatch,
+                onGoHome = viewModel::goHome
+            )
+        }
+
+        if (state.phase == GamePhase.TOURNAMENT_HUB && !state.showLeaderboard && !state.showScorecard) {
+            TournamentHubScreen(
+                state = state,
+                onStartNewSeason = viewModel::startNewTournamentSeason,
+                onResetSeason = viewModel::resetTournamentSetup,
+                onPlayFixture = viewModel::playTournamentFixture,
+                onSimNextMatchday = viewModel::simulateNextTournamentMatchday,
+                onSimToCeremony = viewModel::simulatePlayoffsToCeremony,
+                onOpenCeremony = viewModel::openTrophyCeremony,
+                onGoHome = viewModel::goHome
+            )
+        }
+
+        if (state.phase == GamePhase.TOURNAMENT_CEREMONY && !state.showLeaderboard && !state.showScorecard) {
+            TrophyCeremonyScreen(
+                state = state,
+                onBackToHub = viewModel::closeTrophyCeremony,
+                onStartNewSeason = viewModel::resetTournamentSetup,
+                onGoHome = viewModel::goHome
             )
         }
 

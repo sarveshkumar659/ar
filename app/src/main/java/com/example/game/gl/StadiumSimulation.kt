@@ -114,6 +114,11 @@ class StadiumSimulation(
     @Volatile var userPitchX: Float = 0.04f
     @Volatile var userPitchZ: Float = 4.2f
     @Volatile var userSwingX: Float = -0.18f
+    @Volatile var liveRuns: Int = 0
+    @Volatile var liveWickets: Int = 0
+    @Volatile var liveBalls: Int = 0
+    @Volatile var liveTarget: Int = 36
+    @Volatile var liveTotalBalls: Int = 12
 
     var simStage: SimStage = SimStage.IDLE
         private set
@@ -298,7 +303,7 @@ class StadiumSimulation(
         userPaceGrade = grade
         userLockedSpeedKmh = speed
 
-        audioEngine.playUiClick()
+        audioEngine.playBowlReleaseLock(grade)
         callbacks.onMeterTick(
             LiveMeterSnapshot(
                 active = true,
@@ -359,7 +364,7 @@ class StadiumSimulation(
                 }
                 outcome.isWicket -> {
                     crowdExcitement = 0.55f
-                    audioEngine.playCrowdReaction(CrowdReactionType.WICKET)
+                    audioEngine.playWicket(outcome.dismissal)
                 }
                 outcome.runs > 0 -> {
                     crowdExcitement = 0.28f
@@ -449,7 +454,9 @@ class StadiumSimulation(
             batRotZ = -0.15f
         }
 
-        if (phase == GamePhase.HOME || phase == GamePhase.TITLE) {
+        if (phase == GamePhase.HOME || phase == GamePhase.TITLE ||
+            phase == GamePhase.TOURNAMENT_HUB || phase == GamePhase.TOURNAMENT_CEREMONY
+        ) {
             val orbitAngle = elapsed * 0.12f
             camTargetPos.set(
                 sin(orbitAngle) * 26f,
@@ -529,6 +536,7 @@ class StadiumSimulation(
                     ballPos.set(0.32f, 2.02f, BOWLER_RELEASE_Z)
                     ballSpinRate = if (builtSpec.kind == DeliveryKind.OFF_SPIN || abs(builtSpec.swingX) > 0.28f) 28f else 17f
                     trailActiveCount = 0
+                    audioEngine.playBowlingDelivery(builtSpec)
                     callbacks.onBallReleased(builtSpec)
                 }
             }
@@ -564,6 +572,7 @@ class StadiumSimulation(
                     ballPos.set(0.32f, 2.02f, BOWLER_RELEASE_Z)
                     ballSpinRate = if (spec.kind == DeliveryKind.OFF_SPIN) 28f else 16f
                     trailActiveCount = 0
+                    audioEngine.playBowlingDelivery(spec)
                     callbacks.onBallReleased(spec)
                 }
             }
@@ -584,7 +593,7 @@ class StadiumSimulation(
                 } else {
                     if (!bounceTriggered) {
                         bounceTriggered = true
-                        audioEngine.playPitchBounce()
+                        audioEngine.playPitchBounce(spec.kind)
                     }
                     val sub = (u - bounceU) / max(1f - bounceU, 0.05f)
                     ballPos.x = lerp(spec.pitchX, spec.pitchX + spec.swingX, sub)
@@ -645,7 +654,7 @@ class StadiumSimulation(
                         triggerStumpsBreak()
                         shakeIntensity = 0.22f
                         crowdExcitement = 0.6f
-                        audioEngine.playCrowdReaction(CrowdReactionType.WICKET)
+                        audioEngine.playWicket(DismissalKind.BOWLED)
                     }
 
                     val outcome = BallOutcome(
@@ -664,7 +673,8 @@ class StadiumSimulation(
                             "Through to the keeper · Left alone / beat the bat."
                         },
                         shotDistanceMeters = 0,
-                        batSpeedKmh = 0
+                        batSpeedKmh = 0,
+                        deliveryKind = spec.kind
                     )
                     activeOutcome = outcome
                     simStage = SimStage.BALL_PASSED
@@ -821,7 +831,7 @@ class StadiumSimulation(
                 }
                 outcome.isWicket -> {
                     crowdExcitement = 0.55f
-                    audioEngine.playCrowdReaction(CrowdReactionType.WICKET)
+                    audioEngine.playWicket(outcome.dismissal)
                 }
                 outcome.runs > 0 -> {
                     crowdExcitement = 0.28f
@@ -1267,7 +1277,8 @@ class StadiumSimulation(
                     "Clean beat! Swung completely past the ${spec.label.lowercase()}."
                 },
                 shotDistanceMeters = 0,
-                batSpeedKmh = 0
+                batSpeedKmh = 0,
+                deliveryKind = spec.kind
             )
         }
 
@@ -1386,7 +1397,8 @@ class StadiumSimulation(
             elevation = elev,
             commentary = commentary,
             shotDistanceMeters = distanceMeters,
-            batSpeedKmh = (speed * 3.2f).toInt()
+            batSpeedKmh = (speed * 3.2f).toInt(),
+            deliveryKind = spec.kind
         )
     }
 

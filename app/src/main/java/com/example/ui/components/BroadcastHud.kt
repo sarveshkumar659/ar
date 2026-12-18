@@ -172,12 +172,15 @@ fun BroadcastHud(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
+                                    val stagePrefix = if (state.isTournamentMatch && state.activeTournamentStageLabel.isNotBlank()) {
+                                        state.activeTournamentStageLabel
+                                    } else if (state.isBowlingMode) {
+                                        "BOWL"
+                                    } else {
+                                        "IPL"
+                                    }
                                     Text(
-                                        text = if (state.isBowlingMode) {
-                                            "BOWL · ${state.bowlingSquad.shortName} vs ${state.battingSquad.shortName}"
-                                        } else {
-                                            "IPL · ${state.battingSquad.shortName} vs ${state.bowlingSquad.shortName}"
-                                        },
+                                        text = "$stagePrefix · ${state.battingSquad.shortName} vs ${state.bowlingSquad.shortName}",
                                         fontFamily = BodyFontFamily,
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.Medium,
@@ -526,7 +529,41 @@ fun BroadcastHud(
                     .fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                    // Live Score Strip while playing
+                    LiveTimingMeter(
+                        meterFlow = meterFlow,
+                        currentDeliveryLabel = state.currentDelivery?.let { "${it.label} (${it.speedKmh} km/h)" },
+                        waitingNextBall = state.waitingNextBall,
+                        ballLive = state.ballLive,
+                        isBowlingMode = state.isBowlingMode
+                    )
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    if (state.isBowlingMode) {
+                        BowlingControlsDeck(
+                            state = state,
+                            onUpdatePitchSpot = onUpdatePitchSpot,
+                            onUpdateSwing = onUpdateSwing,
+                            onCycleBowler = onCycleBowler,
+                            onBowlOrRelease = onSwingOrBowl,
+                            onOpenScorecard = onOpenScorecard
+                        )
+                    } else {
+                        BattingControlsDeck(
+                            state = state,
+                            onChangeDirection = onChangeDirection,
+                            onChangeElevation = onChangeElevation,
+                            onSwingOrBowl = onSwingOrBowl,
+                            onTriggerShot = onTriggerShot,
+                            onUseImpactSub = onUseImpactSub,
+                            onToggleAutoBat = onToggleAutoBat,
+                            onOpenScorecard = onOpenScorecard
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    // Live Score Strip pinned at the bottom inside the play dock
                     Surface(
                         onClick = onOpenScorecard,
                         shape = RoundedCornerShape(10.dp),
@@ -597,40 +634,6 @@ fun BroadcastHud(
                                 )
                             }
                         }
-                    }
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    LiveTimingMeter(
-                        meterFlow = meterFlow,
-                        currentDeliveryLabel = state.currentDelivery?.let { "${it.label} (${it.speedKmh} km/h)" },
-                        waitingNextBall = state.waitingNextBall,
-                        ballLive = state.ballLive,
-                        isBowlingMode = state.isBowlingMode
-                    )
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    if (state.isBowlingMode) {
-                        BowlingControlsDeck(
-                            state = state,
-                            onUpdatePitchSpot = onUpdatePitchSpot,
-                            onUpdateSwing = onUpdateSwing,
-                            onCycleBowler = onCycleBowler,
-                            onBowlOrRelease = onSwingOrBowl,
-                            onOpenScorecard = onOpenScorecard
-                        )
-                    } else {
-                        BattingControlsDeck(
-                            state = state,
-                            onChangeDirection = onChangeDirection,
-                            onChangeElevation = onChangeElevation,
-                            onSwingOrBowl = onSwingOrBowl,
-                            onTriggerShot = onTriggerShot,
-                            onUseImpactSub = onUseImpactSub,
-                            onToggleAutoBat = onToggleAutoBat,
-                            onOpenScorecard = onOpenScorecard
-                        )
                     }
                 }
             }

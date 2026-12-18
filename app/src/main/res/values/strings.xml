@@ -13,4 +13,6 @@
     <string name="cd_home">Return to Home</string>
     <string name="cd_home_stadium_banner">Golden hour cricket stadium pitch</string>
     <string name="cd_scorecard">Open match scorecard</string>
+    <string name="cd_back_to_summary">Back to match summary</string>
+    <string name="cd_view_match_stats">View post-match statistics</string>
 </resources>

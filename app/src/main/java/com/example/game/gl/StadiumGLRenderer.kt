@@ -5,6 +5,8 @@ import android.opengl.GLSurfaceView
 import android.opengl.Matrix
 import androidx.compose.ui.graphics.toArgb
 import com.example.game.BattingHand
+import com.example.game.GamePhase
+import com.example.game.PlayMode
 import com.example.game.SquadId
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
@@ -41,6 +43,7 @@ class StadiumGLRenderer(private val sim: StadiumSimulation) : GLSurfaceView.Rend
     private var ledTexId = 0
     private var jumbotronTexId = 0
     private var activeMatchupKey = ""
+    private var activeJumbotronKey = ""
 
     // Matrices (pre-allocated for zero GC per frame)
     private val projMatrix = FloatArray(16)
@@ -132,6 +135,7 @@ class StadiumGLRenderer(private val sim: StadiumSimulation) : GLSurfaceView.Rend
         ballTexId = MeshFactory.uploadBitmapTexture(ProceduralTextures.createBallBitmap())
 
         activeMatchupKey = ""
+        activeJumbotronKey = ""
         syncMatchupTextures()
         lastFrameNs = System.nanoTime()
     }
@@ -172,31 +176,59 @@ class StadiumGLRenderer(private val sim: StadiumSimulation) : GLSurfaceView.Rend
     private fun syncMatchupTextures() {
         val bat = sim.battingSquad
         val bowl = sim.bowlingSquad
-        val key = "${bat.id.name}-${bowl.id.name}"
-        if (key == activeMatchupKey) return
-        activeMatchupKey = key
-
-        if (ledTexId != 0) GLES20.glDeleteTextures(1, intArrayOf(ledTexId), 0)
-        if (jumbotronTexId != 0) GLES20.glDeleteTextures(1, intArrayOf(jumbotronTexId), 0)
-
-        ledTexId = MeshFactory.uploadBitmapTexture(
-            ProceduralTextures.createLedBoardBitmap(
-                homeShort = bat.shortName,
-                awayShort = bowl.shortName,
-                primaryColorInt = bat.primaryColor.toArgb(),
-                secondaryColorInt = bat.secondaryColor.toArgb()
-            ),
-            repeatS = true
-        )
-        jumbotronTexId = MeshFactory.uploadBitmapTexture(
-            ProceduralTextures.createJumbotronBitmap(
-                homeShort = bat.shortName,
-                awayShort = bowl.shortName,
-                venue = bat.venue,
-                primaryColorInt = bat.primaryColor.toArgb(),
-                secondaryColorInt = bat.secondaryColor.toArgb()
+        val matchupKey = "${bat.id.name}-${bowl.id.name}"
+        if (matchupKey != activeMatchupKey) {
+            activeMatchupKey = matchupKey
+            if (ledTexId != 0) GLES20.glDeleteTextures(1, intArrayOf(ledTexId), 0)
+            ledTexId = MeshFactory.uploadBitmapTexture(
+                ProceduralTextures.createLedBoardBitmap(
+                    homeShort = bat.shortName,
+                    awayShort = bowl.shortName,
+                    primaryColorInt = bat.primaryColor.toArgb(),
+                    secondaryColorInt = bat.secondaryColor.toArgb()
+                ),
+                repeatS = true
             )
-        )
+        }
+
+        val isInMatch = sim.phase == GamePhase.PLAYING || sim.phase == GamePhase.PAUSED || sim.phase == GamePhase.MATCH_OVER
+        val jumboKey = if (isInMatch) {
+            "$matchupKey-${sim.playMode.name}-${sim.liveRuns}-${sim.liveWickets}-${sim.liveBalls}-${sim.liveTarget}"
+        } else {
+            "$matchupKey-PREVIEW"
+        }
+        if (jumboKey != activeJumbotronKey) {
+            activeJumbotronKey = jumboKey
+            if (jumbotronTexId != 0) GLES20.glDeleteTextures(1, intArrayOf(jumbotronTexId), 0)
+
+            val scoreLine = if (isInMatch) {
+                val ov = "${sim.liveBalls / 6}.${sim.liveBalls % 6}"
+                "${bat.shortName} ${sim.liveRuns}/${sim.liveWickets} ($ov)"
+            } else null
+
+            val statusLine = if (isInMatch) {
+                val remRuns = (sim.liveTarget - sim.liveRuns).coerceAtLeast(0)
+                val remBalls = (sim.liveTotalBalls - sim.liveBalls).coerceAtLeast(0)
+                if (sim.playMode == PlayMode.BOWLING) {
+                    if (remRuns > 0) "DEFEND $remRuns (${remBalls}B) · ${5 - sim.liveWickets} WKT LEFT"
+                    else "TARGET REACHED"
+                } else {
+                    if (remRuns > 0) "NEED $remRuns OFF $remBalls BALLS" else "TARGET CHASED!"
+                }
+            } else null
+
+            jumbotronTexId = MeshFactory.uploadBitmapTexture(
+                ProceduralTextures.createJumbotronBitmap(
+                    homeShort = bat.shortName,
+                    awayShort = bowl.shortName,
+                    venue = bat.venue,
+                    primaryColorInt = bat.primaryColor.toArgb(),
+                    secondaryColorInt = bat.secondaryColor.toArgb(),
+                    scoreLine = scoreLine,
+                    statusLine = statusLine
+                )
+            )
+        }
     }
 
     private fun drawStadiumEnvironment() {

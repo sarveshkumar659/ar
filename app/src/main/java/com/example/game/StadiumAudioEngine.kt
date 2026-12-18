@@ -1,11 +1,14 @@
 package com.example.game
 
+import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.media.SoundPool
+import com.example.R
+import java.util.Collections
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.math.PI
-import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.sin
 import kotlin.random.Random
@@ -18,10 +21,23 @@ enum class AmbientLevel {
     IDLE, LIVE
 }
 
-class StadiumAudioEngine {
+class StadiumAudioEngine(context: Context? = null) {
     private val sampleRate = 44100
     private val pinkNoise: FloatArray = generatePinkNoise(sampleRate * 3)
     private val voices = CopyOnWriteArrayList<AudioVoice>()
+
+    // Android SoundPool for low-latency SFX (deliveries, wickets, bat cracks, crowd cheers)
+    private val soundPool: SoundPool?
+    private val loadedSampleIds: MutableSet<Int> = Collections.synchronizedSet(HashSet())
+    private var sfxUiClick: Int = 0
+    private var sfxBowlRelease: Int = 0
+    private var sfxPitchBounce: Int = 0
+    private var sfxBatWhoosh: Int = 0
+    private var sfxBatCrack: Int = 0
+    private var sfxWicketStumps: Int = 0
+    private var sfxCrowdCheerFour: Int = 0
+    private var sfxCrowdRoarSix: Int = 0
+    private var sfxCrowdVictory: Int = 0
 
     @Volatile
     private var muted = false
@@ -42,6 +58,50 @@ class StadiumAudioEngine {
     private var running = false
     private var audioThread: Thread? = null
     private var audioTrack: AudioTrack? = null
+
+    init {
+        if (context != null) {
+            val appCtx = context.applicationContext
+            val attrs = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_GAME)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+            val pool = SoundPool.Builder()
+                .setMaxStreams(10)
+                .setAudioAttributes(attrs)
+                .build()
+            pool.setOnLoadCompleteListener { _, sampleId, status ->
+                if (status == 0) {
+                    loadedSampleIds.add(sampleId)
+                }
+            }
+            sfxUiClick = pool.load(appCtx, R.raw.sfx_ui_click, 1)
+            sfxBowlRelease = pool.load(appCtx, R.raw.sfx_bowl_release, 1)
+            sfxPitchBounce = pool.load(appCtx, R.raw.sfx_pitch_bounce, 1)
+            sfxBatWhoosh = pool.load(appCtx, R.raw.sfx_bat_whoosh, 1)
+            sfxBatCrack = pool.load(appCtx, R.raw.sfx_bat_crack, 1)
+            sfxWicketStumps = pool.load(appCtx, R.raw.sfx_wicket_stumps, 1)
+            sfxCrowdCheerFour = pool.load(appCtx, R.raw.sfx_crowd_cheer_four, 1)
+            sfxCrowdRoarSix = pool.load(appCtx, R.raw.sfx_crowd_roar_six, 1)
+            sfxCrowdVictory = pool.load(appCtx, R.raw.sfx_crowd_victory, 1)
+            soundPool = pool
+        } else {
+            soundPool = null
+        }
+    }
+
+    private fun playFromPool(
+        sampleId: Int,
+        volume: Float,
+        rate: Float = 1.0f,
+        priority: Int = 1
+    ): Boolean {
+        val pool = soundPool ?: return false
+        if (sampleId == 0 || !loadedSampleIds.contains(sampleId)) return false
+        val clampedVol = volume.coerceIn(0.05f, 1.0f)
+        val clampedRate = rate.coerceIn(0.55f, 1.85f)
+        return pool.play(sampleId, clampedVol, clampedVol, priority, 0, clampedRate) != 0
+    }
 
     private interface AudioVoice {
         // Returns true while still alive
@@ -133,6 +193,11 @@ class StadiumAudioEngine {
 
     fun setMuted(mute: Boolean) {
         muted = mute
+        if (mute) {
+            soundPool?.autoPause()
+        } else {
+            soundPool?.autoResume()
+        }
     }
 
     fun isMuted(): Boolean = muted
@@ -148,6 +213,7 @@ class StadiumAudioEngine {
 
     fun playUiClick() {
         if (muted) return
+        if (playFromPool(sfxUiClick, volume = 0.42f, rate = 1.0f, priority = 0)) return
         startIfNeeded()
         voices.add(
             SweepOscVoice(
@@ -161,13 +227,59 @@ class StadiumAudioEngine {
         )
     }
 
-    fun playPitchBounce() {
+    fun playBowlReleaseLock(grade: TimingGrade) {
         if (muted) return
+        val rate = when (grade) {
+            TimingGrade.PERFECT -> 1.28f
+            TimingGrade.GOOD -> 1.08f
+            TimingGrade.EARLY -> 0.85f
+            TimingGrade.LATE, TimingGrade.MISS -> 0.95f
+        }
+        val vol = if (grade == TimingGrade.PERFECT) 0.65f else 0.48f
+        if (playFromPool(sfxUiClick, volume = vol, rate = rate, priority = 1)) return
+        playUiClick()
+    }
+
+    fun playBowlingDelivery(spec: DeliverySpec) {
+        if (muted) return
+        val rate = when (spec.kind) {
+            DeliveryKind.FAST_YORKER -> 1.18f
+            DeliveryKind.BOUNCER -> 1.10f
+            DeliveryKind.SEAM_GOOD -> 1.00f
+            DeliveryKind.SLOW_CUTTER -> 0.86f
+            DeliveryKind.OFF_SPIN -> 0.80f
+        }
+        val vol = ((spec.speedKmh - 80f) / 70f).coerceIn(0f, 1f) * 0.25f + 0.58f
+        if (playFromPool(sfxBowlRelease, volume = vol, rate = rate, priority = 2)) return
+        startIfNeeded()
+        voices.add(
+            NoiseBurstVoice(
+                durationSec = 0.16f,
+                attackSec = 0.03f,
+                peakGain = 0.20f,
+                startCutoff = 520f * rate,
+                endCutoff = 1750f * rate,
+                delaySec = 0f,
+                highPass = false
+            )
+        )
+    }
+
+    fun playPitchBounce(kind: DeliveryKind = DeliveryKind.SEAM_GOOD) {
+        if (muted) return
+        val rate = when (kind) {
+            DeliveryKind.OFF_SPIN -> 1.16f
+            DeliveryKind.BOUNCER -> 1.08f
+            DeliveryKind.SEAM_GOOD -> 1.00f
+            DeliveryKind.FAST_YORKER -> 0.94f
+            DeliveryKind.SLOW_CUTTER -> 0.90f
+        }
+        if (playFromPool(sfxPitchBounce, volume = 0.72f, rate = rate, priority = 2)) return
         startIfNeeded()
         voices.add(
             SweepOscVoice(
                 wave = WaveType.TRIANGLE,
-                startFreq = 165f,
+                startFreq = 165f * rate,
                 endFreq = 58f,
                 peakGain = 0.20f,
                 durationSec = 0.08f,
@@ -178,6 +290,7 @@ class StadiumAudioEngine {
 
     fun playSwingWhoosh() {
         if (muted) return
+        if (playFromPool(sfxBatWhoosh, volume = 0.55f, rate = 1.0f, priority = 1)) return
         startIfNeeded()
         voices.add(
             NoiseBurstVoice(
@@ -194,10 +307,13 @@ class StadiumAudioEngine {
 
     fun playBatImpact(grade: TimingGrade) {
         if (muted || grade == TimingGrade.MISS) return
-        startIfNeeded()
         val isPerfect = grade == TimingGrade.PERFECT
         val isGood = grade == TimingGrade.GOOD
+        val vol = if (isPerfect) 0.96f else if (isGood) 0.72f else 0.46f
+        val rate = if (isPerfect) 1.0f else if (isGood) 0.95f else 1.16f
+        if (playFromPool(sfxBatCrack, volume = vol, rate = rate, priority = 3)) return
 
+        startIfNeeded()
         // Willow knock
         voices.add(
             SweepOscVoice(
@@ -224,8 +340,37 @@ class StadiumAudioEngine {
         )
     }
 
+    fun playWicket(dismissal: DismissalKind? = DismissalKind.BOWLED) {
+        if (muted) return
+        val playedStumps = if (dismissal == DismissalKind.CAUGHT) {
+            playFromPool(sfxCrowdCheerFour, volume = 0.85f, rate = 1.08f, priority = 4)
+        } else {
+            val timber = playFromPool(sfxWicketStumps, volume = 0.96f, rate = 1.0f, priority = 5)
+            val roar = playFromPool(sfxCrowdCheerFour, volume = 0.72f, rate = 1.06f, priority = 4)
+            timber || roar
+        }
+        if (playedStumps) return
+        playCrowdReactionFallback(CrowdReactionType.WICKET)
+    }
+
     fun playCrowdReaction(type: CrowdReactionType) {
         if (muted) return
+        val played = when (type) {
+            CrowdReactionType.WICKET -> {
+                val timber = playFromPool(sfxWicketStumps, volume = 0.95f, rate = 1.0f, priority = 5)
+                val roar = playFromPool(sfxCrowdCheerFour, volume = 0.72f, rate = 1.06f, priority = 4)
+                timber || roar
+            }
+            CrowdReactionType.VICTORY -> playFromPool(sfxCrowdVictory, volume = 0.98f, rate = 1.0f, priority = 5)
+            CrowdReactionType.SIX -> playFromPool(sfxCrowdRoarSix, volume = 0.95f, rate = 1.0f, priority = 4)
+            CrowdReactionType.FOUR -> playFromPool(sfxCrowdCheerFour, volume = 0.82f, rate = 1.02f, priority = 3)
+            CrowdReactionType.RUN -> playFromPool(sfxCrowdCheerFour, volume = 0.40f, rate = 0.95f, priority = 2)
+        }
+        if (played) return
+        playCrowdReactionFallback(type)
+    }
+
+    private fun playCrowdReactionFallback(type: CrowdReactionType) {
         startIfNeeded()
 
         if (type == CrowdReactionType.WICKET) {
@@ -327,6 +472,11 @@ class StadiumAudioEngine {
 
     fun release() {
         running = false
+        try {
+            soundPool?.release()
+        } catch (_: Throwable) {
+        }
+        loadedSampleIds.clear()
         try {
             audioThread?.join(250)
         } catch (_: InterruptedException) {

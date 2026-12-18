@@ -69,6 +69,7 @@ fun HomeScreen(
     state: CricketUiState,
     onQuickStart: (PlayMode) -> Unit,
     onOpenSetup: (PlayMode?) -> Unit,
+    onOpenTournament: () -> Unit,
     onOpenLeaderboard: () -> Unit,
     onOpenScorecard: () -> Unit,
     onToggleMute: () -> Unit
@@ -344,7 +345,32 @@ fun HomeScreen(
 
                     Spacer(modifier = Modifier.height(14.dp))
 
-                    // Mode Cards (Bat Chase, Bowling Attack, Auto Match)
+                    // Flagship IPL Championship Tournament Card
+                    val activeT = state.tournament?.takeIf { it.active }
+                    HomeModeCard(
+                        title = "IPL Championship",
+                        badge = if (activeT != null) {
+                            "SEASON ${activeT.seasonNumber} · ${activeT.stage.label.uppercase()}"
+                        } else {
+                            "FULL 10-TEAM TOURNAMENT"
+                        },
+                        description = if (activeT != null) {
+                            val tShort = com.example.game.Squads.get(activeT.userSquadId).shortName
+                            "Continue with $tShort (Rank #${activeT.userRank}) · League Points Table, Playoffs & Trophy Ceremony."
+                        } else {
+                            "Compete across 9 league rounds, climb the NRR points table, battle Top-4 playoffs, & lift the IPL Trophy."
+                        },
+                        ctaLabel = if (activeT != null) "Continue" else "Enter League",
+                        accentColor = StadiumColors.AmberGold,
+                        icon = Icons.Filled.EmojiEvents,
+                        testTag = "home_mode_tournament",
+                        onClick = onOpenTournament,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    // Quick Play Mode Cards (Bat Chase, Bowling Attack, Auto Match)
                     if (isWide) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),

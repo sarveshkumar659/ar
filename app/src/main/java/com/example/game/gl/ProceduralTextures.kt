@@ -189,7 +189,9 @@ object ProceduralTextures {
         awayShort: String,
         venue: String,
         primaryColorInt: Int,
-        secondaryColorInt: Int
+        secondaryColorInt: Int,
+        scoreLine: String? = null,
+        statusLine: String? = null
     ): Bitmap {
         val w = 512
         val h = 256
@@ -214,27 +216,32 @@ object ProceduralTextures {
 
         val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
-            textSize = 24f
+            textSize = 23f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
         }
-        c.drawText("IPL MATCH-DAY LIVE", w / 2f, 32f, titlePaint)
+        val headerText = if (scoreLine != null) {
+            "$homeShort VS $awayShort · MATCH LIVE"
+        } else {
+            "IPL MATCH-DAY LIVE"
+        }
+        c.drawText(headerText, w / 2f, 31f, titlePaint)
 
         val matchupPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#F8FAFC")
-            textSize = 54f
+            textSize = if (scoreLine != null) 50f else 54f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
         }
-        c.drawText("$homeShort  VS  $awayShort", w / 2f, 140f, matchupPaint)
+        c.drawText(scoreLine ?: "$homeShort  VS  $awayShort", w / 2f, 138f, matchupPaint)
 
         val venuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#FBBF24")
-            textSize = 20f
+            textSize = 21f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
         }
-        c.drawText(venue.uppercase(), w / 2f, 204f, venuePaint)
+        c.drawText(statusLine ?: venue.uppercase(), w / 2f, 204f, venuePaint)
 
         val frame = Paint().apply {
             style = Paint.Style.STROKE
