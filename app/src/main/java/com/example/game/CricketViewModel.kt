@@ -14,15 +14,16 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class CricketUiState(
-    val phase: GamePhase = GamePhase.TITLE,
+    val phase: GamePhase = GamePhase.HOME,
     val selectedSquadId: SquadId = SquadId.MI,
     val opponentSquadId: SquadId = SquadId.CSK,
     val oversFormat: MatchOvers = MatchOvers.TWO,
-    val autoBat: Boolean = false,
+    val playMode: PlayMode = PlayMode.MANUAL_BAT,
     val cameraPreset: CameraPreset = CameraPreset.BROADCAST,
     val playerName: String = "Skipper",
     val highScores: List<HighScoreEntry> = emptyList(),
     val showLeaderboard: Boolean = false,
+    val showScorecard: Boolean = false,
     val muted: Boolean = false,
 
     val runs: Int = 0,
@@ -31,23 +32,43 @@ data class CricketUiState(
     val fours: Int = 0,
     val sixes: Int = 0,
     val perfectShots: Int = 0,
+    val dotBalls: Int = 0,
+    val fastestBallKmh: Int = 0,
     val scorecard: List<BatterInningsStat> = emptyList(),
+    val bowlerStats: List<BowlerMatchStat> = emptyList(),
     val activeBatterIndex: Int = 0,
+    val selectedBowlerIndex: Int = 0,
     val impactUsed: Boolean = false,
     val thisOverLog: List<String> = emptyList(),
     val lastOutcome: BallOutcome? = null,
     val currentDelivery: DeliverySpec? = null,
     val ballLive: Boolean = false,
+    val bowlerRunningUp: Boolean = false,
     val waitingNextBall: Boolean = false,
 
     val shotDirection: ShotDirection = ShotDirection.STRAIGHT,
     val shotElevation: ShotElevation = ShotElevation.LOFTED,
 
+    // User Bowling Controls
+    val userPitchX: Float = 0.04f,
+    val userPitchZ: Float = 4.2f,
+    val userSwingX: Float = -0.18f,
+
     val isNewRecord: Boolean = false,
     val savedRank: Int = 1
 ) {
-    val battingSquad: SquadConfig get() = Squads.get(selectedSquadId)
-    val bowlingSquad: SquadConfig get() = Squads.get(opponentSquadId)
+    val autoBat: Boolean get() = playMode == PlayMode.AUTO_BAT
+    val isBowlingMode: Boolean get() = playMode == PlayMode.BOWLING
+
+    val userSquad: SquadConfig get() = Squads.get(selectedSquadId)
+    val oppSquad: SquadConfig get() = Squads.get(opponentSquadId)
+
+    val battingSquad: SquadConfig
+        get() = if (isBowlingMode) oppSquad else userSquad
+
+    val bowlingSquad: SquadConfig
+        get() = if (isBowlingMode) userSquad else oppSquad
+
     val totalBalls: Int get() = oversFormat.overs * 6
     val targetRuns: Int get() = oversFormat.targetRuns
 
@@ -60,10 +81,18 @@ data class CricketUiState(
 
     val activeBowler: BowlerProfile
         get() {
-            val overIdx = ballsBowled / 6
             val bowlers = bowlingSquad.bowlers
-            return bowlers[overIdx % bowlers.size]
+            return if (isBowlingMode) {
+                bowlers[selectedBowlerIndex.coerceIn(0, bowlers.lastIndex)]
+            } else {
+                val overIdx = ballsBowled / 6
+                bowlers[overIdx % bowlers.size]
+            }
         }
+
+    val activeBowlerStat: BowlerMatchStat
+        get() = bowlerStats.firstOrNull { it.bowler.id == activeBowler.id }
+            ?: BowlerMatchStat(activeBowler)
 }
 
 class CricketViewModel(application: Application) : AndroidViewModel(application) {
@@ -88,7 +117,13 @@ class CricketViewModel(application: Application) : AndroidViewModel(application)
 
             override fun onBallReleased(spec: DeliverySpec) {
                 viewModelScope.launch {
-                    _uiState.update { it.copy(currentDelivery = spec) }
+                    _uiState.update {
+                        it.copy(
+                            currentDelivery = spec,
+                            bowlerRunningUp = false,
+                            fastestBallKmh = maxOf(it.fastestBallKmh, spec.speedKmh)
+                        )
+                    }
                 }
             }
 
@@ -117,12 +152,16 @@ class CricketViewModel(application: Application) : AndroidViewModel(application)
 
     private fun syncSimulationConfig(state: CricketUiState) {
         simulation.phase = state.phase
+        simulation.playMode = state.playMode
         simulation.battingSquad = state.battingSquad
         simulation.bowlingSquad = state.bowlingSquad
         simulation.activeBatter = state.activeBatter
         simulation.activeBowler = state.activeBowler
         simulation.autoBat = state.autoBat
         simulation.cameraPreset = state.cameraPreset
+        simulation.userPitchX = state.userPitchX
+        simulation.userPitchZ = state.userPitchZ
+        simulation.userSwingX = state.userSwingX
     }
 
     fun selectSquad(id: SquadId) {
@@ -151,15 +190,25 @@ class CricketViewModel(application: Application) : AndroidViewModel(application)
         _uiState.update { it.copy(oversFormat = overs) }
     }
 
-    fun setAutoBat(enabled: Boolean) {
+    fun setPlayMode(mode: PlayMode) {
         audioEngine.playUiClick()
         _uiState.update { cur ->
-            cur.copy(autoBat = enabled).also { syncSimulationConfig(it) }
+            val nextCam = if (mode == PlayMode.BOWLING && cur.cameraPreset == CameraPreset.BROADCAST) {
+                CameraPreset.BOWLER_END
+            } else if (mode != PlayMode.BOWLING && cur.cameraPreset == CameraPreset.BOWLER_END) {
+                CameraPreset.BROADCAST
+            } else {
+                cur.cameraPreset
+            }
+            cur.copy(playMode = mode, cameraPreset = nextCam).also {
+                syncSimulationConfig(it)
+            }
         }
     }
 
     fun toggleAutoBat() {
-        setAutoBat(!_uiState.value.autoBat)
+        val next = if (_uiState.value.autoBat) PlayMode.MANUAL_BAT else PlayMode.AUTO_BAT
+        setPlayMode(next)
     }
 
     fun setPlayerName(name: String) {
@@ -181,7 +230,7 @@ class CricketViewModel(application: Application) : AndroidViewModel(application)
 
     fun openLeaderboard() {
         audioEngine.playUiClick()
-        _uiState.update { it.copy(showLeaderboard = true) }
+        _uiState.update { it.copy(showLeaderboard = true, showScorecard = false) }
     }
 
     fun closeLeaderboard() {
@@ -189,10 +238,51 @@ class CricketViewModel(application: Application) : AndroidViewModel(application)
         _uiState.update { it.copy(showLeaderboard = false) }
     }
 
+    fun openScorecard() {
+        audioEngine.playUiClick()
+        _uiState.update { it.copy(showScorecard = true, showLeaderboard = false) }
+    }
+
+    fun closeScorecard() {
+        audioEngine.playUiClick()
+        _uiState.update { it.copy(showScorecard = false) }
+    }
+
     fun clearHighScores() {
         audioEngine.playUiClick()
         viewModelScope.launch {
             leaderboardRepo.clearHighScores()
+        }
+    }
+
+    fun updatePitchSpot(pitchX: Float, pitchZ: Float) {
+        val clampedX = pitchX.coerceIn(-0.56f, 0.56f)
+        val clampedZ = pitchZ.coerceIn(-1.2f, 8.0f)
+        _uiState.update { cur ->
+            cur.copy(userPitchX = clampedX, userPitchZ = clampedZ).also {
+                simulation.userPitchX = clampedX
+                simulation.userPitchZ = clampedZ
+            }
+        }
+    }
+
+    fun updateSwing(swingX: Float) {
+        val clamped = swingX.coerceIn(-0.46f, 0.46f)
+        _uiState.update { cur ->
+            cur.copy(userSwingX = clamped).also {
+                simulation.userSwingX = clamped
+            }
+        }
+    }
+
+    fun cycleUserBowler() {
+        val cur = _uiState.value
+        if (cur.ballLive || cur.bowlerRunningUp) return
+        audioEngine.playUiClick()
+        _uiState.update { state ->
+            val size = state.bowlingSquad.bowlers.size
+            val nextIdx = (state.selectedBowlerIndex + 1) % size
+            state.copy(selectedBowlerIndex = nextIdx).also { syncSimulationConfig(it) }
         }
     }
 
@@ -206,6 +296,7 @@ class CricketViewModel(application: Application) : AndroidViewModel(application)
 
         _uiState.update { cur ->
             val initialCard = cur.battingSquad.batters.map { BatterInningsStat(player = it) }
+            val initialBowlers = cur.bowlingSquad.bowlers.map { BowlerMatchStat(bowler = it) }
             cur.copy(
                 phase = GamePhase.PLAYING,
                 runs = 0,
@@ -214,19 +305,26 @@ class CricketViewModel(application: Application) : AndroidViewModel(application)
                 fours = 0,
                 sixes = 0,
                 perfectShots = 0,
+                dotBalls = 0,
+                fastestBallKmh = 0,
                 scorecard = initialCard,
+                bowlerStats = initialBowlers,
                 activeBatterIndex = 0,
+                selectedBowlerIndex = 0,
                 impactUsed = false,
                 thisOverLog = emptyList(),
                 lastOutcome = null,
                 currentDelivery = null,
                 ballLive = false,
+                bowlerRunningUp = false,
                 waitingNextBall = false,
                 showLeaderboard = false
             ).also { syncSimulationConfig(it) }
         }
 
-        scheduleNextDelivery(550L)
+        if (_uiState.value.playMode != PlayMode.BOWLING) {
+            scheduleNextDelivery(550L)
+        }
     }
 
     fun pauseMatch() {
@@ -243,6 +341,47 @@ class CricketViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun openMatchSetup(mode: PlayMode? = null) {
+        audioEngine.playUiClick()
+        _uiState.update { cur ->
+            val targetMode = mode ?: cur.playMode
+            val nextCam = if (targetMode == PlayMode.BOWLING && cur.cameraPreset == CameraPreset.BROADCAST) {
+                CameraPreset.BOWLER_END
+            } else if (targetMode != PlayMode.BOWLING && cur.cameraPreset == CameraPreset.BOWLER_END) {
+                CameraPreset.BROADCAST
+            } else {
+                cur.cameraPreset
+            }
+            cur.copy(
+                phase = GamePhase.TITLE,
+                playMode = targetMode,
+                cameraPreset = nextCam
+            ).also { syncSimulationConfig(it) }
+        }
+    }
+
+    fun quickStartMode(mode: PlayMode) {
+        setPlayMode(mode)
+        startNewMatch()
+    }
+
+    fun goHome() {
+        audioEngine.playUiClick()
+        audioEngine.setAmbientLevel(AmbientLevel.IDLE)
+        nextBallJob?.cancel()
+        simulation.resetForNewMatch()
+        _uiState.update { cur ->
+            cur.copy(
+                phase = GamePhase.HOME,
+                ballLive = false,
+                bowlerRunningUp = false,
+                waitingNextBall = false,
+                lastOutcome = null,
+                currentDelivery = null
+            ).also { syncSimulationConfig(it) }
+        }
+    }
+
     fun quitToTitle() {
         audioEngine.playUiClick()
         audioEngine.setAmbientLevel(AmbientLevel.IDLE)
@@ -252,6 +391,7 @@ class CricketViewModel(application: Application) : AndroidViewModel(application)
             cur.copy(
                 phase = GamePhase.TITLE,
                 ballLive = false,
+                bowlerRunningUp = false,
                 waitingNextBall = false,
                 lastOutcome = null,
                 currentDelivery = null
@@ -261,7 +401,7 @@ class CricketViewModel(application: Application) : AndroidViewModel(application)
 
     fun useImpactSub() {
         val cur = _uiState.value
-        if (cur.impactUsed || cur.ballLive) return
+        if (cur.impactUsed || cur.ballLive || cur.isBowlingMode) return
         audioEngine.playUiClick()
         audioEngine.playCrowdReaction(CrowdReactionType.FOUR)
         val impact = cur.battingSquad.impactPlayer
@@ -288,6 +428,14 @@ class CricketViewModel(application: Application) : AndroidViewModel(application)
     fun swingOrBowl() {
         val cur = _uiState.value
         if (cur.phase != GamePhase.PLAYING) return
+        if (cur.isBowlingMode) {
+            if (cur.bowlerRunningUp) {
+                simulation.releaseUserBowl()
+            } else if (!cur.ballLive && !cur.waitingNextBall) {
+                startUserBowl()
+            }
+            return
+        }
         if (cur.ballLive) {
             simulation.triggerSwing(cur.shotDirection, cur.shotElevation)
         } else if (!cur.waitingNextBall) {
@@ -295,8 +443,30 @@ class CricketViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun startUserBowl() {
+        val st = _uiState.value
+        if (st.phase != GamePhase.PLAYING || !st.isBowlingMode) return
+        if (st.ballLive || st.bowlerRunningUp || st.waitingNextBall) return
+        if (st.ballsBowled >= st.totalBalls || st.wickets >= 5 || st.runs >= st.targetRuns) return
+
+        audioEngine.playUiClick()
+        _uiState.update {
+            it.copy(
+                lastOutcome = null,
+                waitingNextBall = false,
+                ballLive = true,
+                bowlerRunningUp = true
+            )
+        }
+        simulation.startUserBowlRunUp(st.activeBowler, st.activeBatter)
+    }
+
     fun triggerShot(elevation: ShotElevation) {
         val cur = _uiState.value
+        if (cur.isBowlingMode) {
+            swingOrBowl()
+            return
+        }
         _uiState.update { it.copy(shotElevation = elevation) }
         if (cur.phase != GamePhase.PLAYING) return
         if (cur.ballLive) {
@@ -311,7 +481,7 @@ class CricketViewModel(application: Application) : AndroidViewModel(application)
         nextBallJob = viewModelScope.launch {
             delay(delayMs)
             val st = _uiState.value
-            if (st.phase != GamePhase.PLAYING) return@launch
+            if (st.phase != GamePhase.PLAYING || st.isBowlingMode) return@launch
             if (st.ballsBowled >= st.totalBalls || st.wickets >= 5) return@launch
 
             _uiState.update {
@@ -344,6 +514,15 @@ class CricketViewModel(application: Application) : AndroidViewModel(application)
                     } else ""
                 )
             }
+            val nextBowlerStats = st.bowlerStats.map { stat ->
+                if (stat.bowler.id != st.activeBowler.id) stat
+                else stat.copy(
+                    balls = stat.balls + 1,
+                    runsConceded = stat.runsConceded + outcome.runs,
+                    wickets = stat.wickets + if (outcome.isWicket) 1 else 0,
+                    dots = stat.dots + if (outcome.runs == 0) 1 else 0
+                )
+            }
             val nextWickets = if (outcome.isWicket) st.wickets + 1 else st.wickets
             val nextBatterIdx = if (outcome.isWicket) {
                 (st.activeBatterIndex + 1).coerceAtMost(st.battingSquad.batters.lastIndex)
@@ -351,15 +530,18 @@ class CricketViewModel(application: Application) : AndroidViewModel(application)
 
             st.copy(
                 ballLive = false,
+                bowlerRunningUp = false,
                 waitingNextBall = true,
                 lastOutcome = outcome,
                 runs = st.runs + outcome.runs,
                 fours = st.fours + if (outcome.isBoundaryFour) 1 else 0,
                 sixes = st.sixes + if (outcome.isSix) 1 else 0,
                 perfectShots = st.perfectShots + if (outcome.timingGrade == TimingGrade.PERFECT) 1 else 0,
+                dotBalls = st.dotBalls + if (outcome.runs == 0) 1 else 0,
                 ballsBowled = st.ballsBowled + 1,
                 thisOverLog = nextOverLog,
                 scorecard = nextCard,
+                bowlerStats = nextBowlerStats,
                 wickets = nextWickets,
                 activeBatterIndex = nextBatterIdx
             ).also { syncSimulationConfig(it) }
@@ -370,9 +552,47 @@ class CricketViewModel(application: Application) : AndroidViewModel(application)
         val st = _uiState.value
         if (st.phase != GamePhase.PLAYING) return
 
-        val inningsEnded = st.ballsBowled >= st.totalBalls || st.wickets >= 5
+        val inningsEnded = if (st.isBowlingMode) {
+            st.ballsBowled >= st.totalBalls || st.wickets >= 5 || st.runs >= st.targetRuns
+        } else {
+            st.ballsBowled >= st.totalBalls || st.wickets >= 5
+        }
+
         if (!inningsEnded) {
-            scheduleNextDelivery(650L)
+            if (st.isBowlingMode) {
+                val endOfOver = st.ballsBowled > 0 && st.ballsBowled % 6 == 0
+                _uiState.update { cur ->
+                    val nextBowlerIdx = if (endOfOver && cur.bowlingSquad.bowlers.size > 1) {
+                        (cur.selectedBowlerIndex + 1) % cur.bowlingSquad.bowlers.size
+                    } else cur.selectedBowlerIndex
+                    cur.copy(
+                        waitingNextBall = false,
+                        bowlerRunningUp = false,
+                        currentDelivery = null,
+                        selectedBowlerIndex = nextBowlerIdx
+                    ).also { syncSimulationConfig(it) }
+                }
+            } else {
+                scheduleNextDelivery(650L)
+            }
+            return
+        }
+
+        if (st.isBowlingMode) {
+            val won = st.wickets >= 5 || st.runs < st.targetRuns
+            audioEngine.setAmbientLevel(AmbientLevel.IDLE)
+            if (won) {
+                audioEngine.playCrowdReaction(CrowdReactionType.VICTORY)
+            }
+            _uiState.update { cur ->
+                cur.copy(
+                    waitingNextBall = false,
+                    bowlerRunningUp = false,
+                    currentDelivery = null,
+                    isNewRecord = false,
+                    phase = GamePhase.MATCH_OVER
+                ).also { syncSimulationConfig(it) }
+            }
             return
         }
 

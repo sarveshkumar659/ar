@@ -30,8 +30,10 @@ import com.example.game.GamePhase
 import com.example.game.gl.StadiumGLRenderer
 import com.example.ui.components.BroadcastHud
 import com.example.ui.components.HighScoreModal
+import com.example.ui.components.HomeScreen
 import com.example.ui.components.MatchOverModal
 import com.example.ui.components.PauseModal
+import com.example.ui.components.ScorecardBottomSheet
 import com.example.ui.components.TitleOverlay
 import com.example.ui.theme.CreaseAndCrowdTheme
 import com.example.ui.theme.StadiumColors
@@ -57,7 +59,7 @@ fun CreaseAndCrowdApp(viewModel: CricketViewModel = viewModel()) {
     val viewportCd = androidx.compose.ui.res.stringResource(R.string.cd_stadium_viewport)
 
     // Handle system back during live gameplay to pause cleanly
-    BackHandler(enabled = state.phase == GamePhase.PLAYING && !state.showLeaderboard) {
+    BackHandler(enabled = state.phase == GamePhase.PLAYING && !state.showLeaderboard && !state.showScorecard) {
         viewModel.pauseMatch()
     }
 
@@ -74,17 +76,29 @@ fun CreaseAndCrowdApp(viewModel: CricketViewModel = viewModel()) {
                 .semantics { contentDescription = viewportCd }
         )
 
+        if (state.phase == GamePhase.HOME) {
+            HomeScreen(
+                state = state,
+                onQuickStart = viewModel::quickStartMode,
+                onOpenSetup = viewModel::openMatchSetup,
+                onOpenLeaderboard = viewModel::openLeaderboard,
+                onOpenScorecard = viewModel::openScorecard,
+                onToggleMute = viewModel::toggleMute
+            )
+        }
+
         if (state.phase == GamePhase.TITLE) {
             TitleOverlay(
                 state = state,
                 onSelectSquad = viewModel::selectSquad,
                 onSelectOpponent = viewModel::selectOpponent,
                 onSelectOvers = viewModel::selectOvers,
-                onSetAutoBat = viewModel::setAutoBat,
+                onSelectPlayMode = viewModel::setPlayMode,
                 onPlayerNameChange = viewModel::setPlayerName,
                 onToggleMute = viewModel::toggleMute,
                 onStartMatch = viewModel::startNewMatch,
-                onOpenLeaderboard = viewModel::openLeaderboard
+                onOpenLeaderboard = viewModel::openLeaderboard,
+                onGoHome = viewModel::goHome
             )
         }
 
@@ -96,9 +110,14 @@ fun CreaseAndCrowdApp(viewModel: CricketViewModel = viewModel()) {
                 onChangeElevation = viewModel::changeElevation,
                 onSwingOrBowl = viewModel::swingOrBowl,
                 onTriggerShot = viewModel::triggerShot,
+                onUpdatePitchSpot = viewModel::updatePitchSpot,
+                onUpdateSwing = viewModel::updateSwing,
+                onCycleBowler = viewModel::cycleUserBowler,
                 onToggleMute = viewModel::toggleMute,
                 onCycleCameraPreset = viewModel::cycleCameraPreset,
                 onPause = viewModel::pauseMatch,
+                onGoHome = viewModel::goHome,
+                onOpenScorecard = viewModel::openScorecard,
                 onUseImpactSub = viewModel::useImpactSub,
                 onToggleAutoBat = viewModel::toggleAutoBat
             )
@@ -108,15 +127,25 @@ fun CreaseAndCrowdApp(viewModel: CricketViewModel = viewModel()) {
             PauseModal(
                 onResume = viewModel::resumeMatch,
                 onRestart = viewModel::startNewMatch,
-                onQuitToTitle = viewModel::quitToTitle
+                onQuitToTitle = viewModel::quitToTitle,
+                onGoHome = viewModel::goHome
             )
         }
 
-        if (state.phase == GamePhase.MATCH_OVER && !state.showLeaderboard) {
+        if (state.phase == GamePhase.MATCH_OVER && !state.showLeaderboard && !state.showScorecard) {
             MatchOverModal(
                 state = state,
                 onPlayAgain = viewModel::startNewMatch,
                 onChangeSquad = viewModel::quitToTitle,
+                onGoHome = viewModel::goHome,
+                onOpenLeaderboard = viewModel::openLeaderboard
+            )
+        }
+
+        if (state.showScorecard) {
+            ScorecardBottomSheet(
+                state = state,
+                onClose = viewModel::closeScorecard,
                 onOpenLeaderboard = viewModel::openLeaderboard
             )
         }

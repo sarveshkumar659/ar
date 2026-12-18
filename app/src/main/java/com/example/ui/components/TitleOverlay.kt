@@ -29,10 +29,12 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.activity.compose.BackHandler
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -61,6 +63,7 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.game.CricketUiState
 import com.example.game.MatchOvers
+import com.example.game.PlayMode
 import com.example.game.SquadConfig
 import com.example.game.SquadId
 import com.example.game.Squads
@@ -75,14 +78,17 @@ fun TitleOverlay(
     onSelectSquad: (SquadId) -> Unit,
     onSelectOpponent: (SquadId) -> Unit,
     onSelectOvers: (MatchOvers) -> Unit,
-    onSetAutoBat: (Boolean) -> Unit,
+    onSelectPlayMode: (PlayMode) -> Unit,
     onPlayerNameChange: (String) -> Unit,
     onToggleMute: () -> Unit,
     onStartMatch: () -> Unit,
-    onOpenLeaderboard: () -> Unit
+    onOpenLeaderboard: () -> Unit,
+    onGoHome: () -> Unit
 ) {
-    val activeSquad = state.battingSquad
-    val opponent = state.bowlingSquad
+    BackHandler(onBack = onGoHome)
+
+    val activeSquad = state.userSquad
+    val opponent = state.oppSquad
     val topScore = state.highScores.firstOrNull { it.oversFormat == state.oversFormat.overs }
         ?: state.highScores.firstOrNull()
 
@@ -106,23 +112,51 @@ fun TitleOverlay(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                    Text(
-                        text = activeSquad.venue,
-                        fontFamily = BodyFontFamily,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = StadiumColors.TextSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = "Target ${state.targetRuns} Runs (${state.oversFormat.overs} Overs)",
-                        fontFamily = BodyFontFamily,
-                        fontSize = 11.sp,
-                        color = StadiumColors.AmberGold,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                Row(
+                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = StadiumColors.PanelDark.copy(alpha = 0.92f),
+                        border = BorderStroke(1.dp, StadiumColors.BorderSubtle)
+                    ) {
+                        IconButton(
+                            onClick = onGoHome,
+                            modifier = Modifier.testTag("title_home_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Home,
+                                contentDescription = stringResource(R.string.cd_home),
+                                tint = StadiumColors.AmberGold,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = activeSquad.venue,
+                            fontFamily = BodyFontFamily,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = StadiumColors.TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = if (state.isBowlingMode) {
+                                "Defend ${state.targetRuns} Runs (${state.oversFormat.overs} Overs)"
+                            } else {
+                                "Target ${state.targetRuns} Runs (${state.oversFormat.overs} Overs)"
+                            },
+                            fontFamily = BodyFontFamily,
+                            fontSize = 11.sp,
+                            color = StadiumColors.AmberGold,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                 }
 
                 Row(
@@ -202,7 +236,7 @@ fun TitleOverlay(
                         onSelectSquad = onSelectSquad,
                         onSelectOpponent = onSelectOpponent,
                         onSelectOvers = onSelectOvers,
-                        onSetAutoBat = onSetAutoBat,
+                        onSelectPlayMode = onSelectPlayMode,
                         onPlayerNameChange = onPlayerNameChange,
                         onStartMatch = onStartMatch,
                         modifier = Modifier.widthIn(max = 480.dp)
@@ -221,7 +255,7 @@ fun TitleOverlay(
                         onSelectSquad = onSelectSquad,
                         onSelectOpponent = onSelectOpponent,
                         onSelectOvers = onSelectOvers,
-                        onSetAutoBat = onSetAutoBat,
+                        onSelectPlayMode = onSelectPlayMode,
                         onPlayerNameChange = onPlayerNameChange,
                         onStartMatch = onStartMatch,
                         modifier = Modifier.fillMaxWidth()
@@ -231,7 +265,11 @@ fun TitleOverlay(
 
             Spacer(modifier = Modifier.height(10.dp))
             Text(
-                text = "Tap Pitch to Swing · Choose Aim & Loft/Ground · Impact Sub Available",
+                text = if (state.isBowlingMode) {
+                    "Aim 3D Pitch Spot · Dial Swing/Turn · Time Express Release"
+                } else {
+                    "Tap Pitch to Swing · Choose Aim & Loft/Ground · Impact Sub Available"
+                },
                 fontFamily = BodyFontFamily,
                 fontSize = 11.sp,
                 color = StadiumColors.TextMuted,
@@ -389,7 +427,7 @@ private fun MatchSetupCard(
     onSelectSquad: (SquadId) -> Unit,
     onSelectOpponent: (SquadId) -> Unit,
     onSelectOvers: (MatchOvers) -> Unit,
-    onSetAutoBat: (Boolean) -> Unit,
+    onSelectPlayMode: (PlayMode) -> Unit,
     onPlayerNameChange: (String) -> Unit,
     onStartMatch: () -> Unit,
     modifier: Modifier = Modifier
@@ -454,14 +492,22 @@ private fun MatchSetupCard(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = "Your IPL Franchise (${Squads.LIST.size} Teams)",
+                    text = if (state.isBowlingMode) {
+                        "Your Bowling XI (${Squads.LIST.size} Teams)"
+                    } else {
+                        "Your IPL Franchise (${Squads.LIST.size} Teams)"
+                    },
                     fontFamily = BodyFontFamily,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Medium,
                     color = StadiumColors.TextSecondary
                 )
                 Text(
-                    text = "Sub: ${activeSquad.impactPlayer.name}",
+                    text = if (state.isBowlingMode) {
+                        "Lead: ${activeSquad.bowlers[0].name}"
+                    } else {
+                        "Sub: ${activeSquad.impactPlayer.name}"
+                    },
                     fontFamily = BodyFontFamily,
                     fontSize = 11.sp,
                     color = StadiumColors.TextMuted,
@@ -554,13 +600,13 @@ private fun MatchSetupCard(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Opponent Bowling XI
+            // Opponent XI
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = "Opponent Bowling XI",
+                    text = if (state.isBowlingMode) "AI Batting XI" else "Opponent Bowling XI",
                     fontFamily = BodyFontFamily,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Medium,
@@ -614,9 +660,9 @@ private fun MatchSetupCard(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Play Mode Toggle
+            // Play Mode Toggle (3-way)
             Text(
-                text = "Play Mode (Auto Bowl & Field Always Active)",
+                text = "Play Mode",
                 fontFamily = BodyFontFamily,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Medium,
@@ -632,39 +678,39 @@ private fun MatchSetupCard(
                     .padding(4.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(if (!state.autoBat) StadiumColors.TextPrimary else Color.Transparent)
-                        .clickable { onSetAutoBat(false) }
-                        .padding(vertical = 8.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "Manual Batting",
-                        fontFamily = BodyFontFamily,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (!state.autoBat) Color(0xFF090D16) else StadiumColors.TextSecondary
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(if (state.autoBat) StadiumColors.Emerald else Color.Transparent)
-                        .clickable { onSetAutoBat(true) }
-                        .padding(vertical = 8.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "Auto Bat · Bowl · Field",
-                        fontFamily = BodyFontFamily,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (state.autoBat) Color(0xFF090D16) else StadiumColors.TextSecondary
-                    )
+                PlayMode.entries.forEach { mode ->
+                    val active = state.playMode == mode
+                    val activeBg = when (mode) {
+                        PlayMode.MANUAL_BAT -> StadiumColors.TextPrimary
+                        PlayMode.BOWLING -> StadiumColors.AmberGold
+                        PlayMode.AUTO_BAT -> StadiumColors.Emerald
+                    }
+                    val tag = when (mode) {
+                        PlayMode.MANUAL_BAT -> "play_mode_bat"
+                        PlayMode.BOWLING -> "play_mode_bowl"
+                        PlayMode.AUTO_BAT -> "play_mode_auto"
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(if (active) activeBg else Color.Transparent)
+                            .clickable { onSelectPlayMode(mode) }
+                            .padding(horizontal = 4.dp, vertical = 8.dp)
+                            .testTag(tag),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = mode.label,
+                            fontFamily = BodyFontFamily,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (active) Color(0xFF090D16) else StadiumColors.TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
 
@@ -720,7 +766,11 @@ private fun MatchSetupCard(
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = "Start IPL Match (${activeSquad.shortName} vs ${opponent.shortName})",
+                    text = if (state.isBowlingMode) {
+                        "Start Bowling Match (${activeSquad.shortName} vs ${opponent.shortName})"
+                    } else {
+                        "Start IPL Match (${activeSquad.shortName} vs ${opponent.shortName})"
+                    },
                     fontFamily = BodyFontFamily,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,

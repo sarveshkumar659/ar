@@ -10,4 +10,7 @@
     <string name="cd_cycle_camera">Switch 3D Stadium Camera</string>
     <string name="cd_close_leaderboard">Close high scores</string>
     <string name="cd_trophy">Trophy</string>
+    <string name="cd_home">Return to Home</string>
+    <string name="cd_home_stadium_banner">Golden hour cricket stadium pitch</string>
+    <string name="cd_scorecard">Open match scorecard</string>
 </resources>

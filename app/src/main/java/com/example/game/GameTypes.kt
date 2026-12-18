@@ -4,7 +4,7 @@ import androidx.annotation.DrawableRes
 import androidx.compose.ui.graphics.Color
 
 enum class GamePhase {
-    TITLE, PLAYING, PAUSED, MATCH_OVER
+    HOME, TITLE, PLAYING, PAUSED, MATCH_OVER
 }
 
 enum class SquadId {
@@ -39,13 +39,21 @@ enum class DismissalKind {
     BOWLED, CAUGHT
 }
 
+enum class PlayMode(val label: String) {
+    MANUAL_BAT("Manual Bat"),
+    BOWLING("Bowling"),
+    AUTO_BAT("Auto Match")
+}
+
 enum class CameraPreset(val label: String) {
     BROADCAST("Broadcast"),
+    BOWLER_END("Bowler Cam"),
     AERIAL_3D("Aerial 3D"),
     STUMP_CAM("Stump Cam");
 
     fun next(): CameraPreset = when (this) {
-        BROADCAST -> AERIAL_3D
+        BROADCAST -> BOWLER_END
+        BOWLER_END -> AERIAL_3D
         AERIAL_3D -> STUMP_CAM
         STUMP_CAM -> BROADCAST
     }
@@ -159,6 +167,14 @@ data class HighScoreEntry(
     val achievedAt: String
 )
 
+data class BowlerMatchStat(
+    val bowler: BowlerProfile,
+    val balls: Int = 0,
+    val runsConceded: Int = 0,
+    val wickets: Int = 0,
+    val dots: Int = 0
+)
+
 data class LiveMeterSnapshot(
     val active: Boolean = false,
     val progress: Float = 0f,
@@ -168,5 +184,6 @@ data class LiveMeterSnapshot(
     val lockedValue: Float? = null,
     val lockedGrade: TimingGrade? = null,
     val deliveryLabel: String = "",
-    val speedKmh: Int = 0
+    val speedKmh: Int = 0,
+    val isBowlingMeter: Boolean = false
 )

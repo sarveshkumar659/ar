@@ -10,6 +10,7 @@ import com.example.game.DeliverySpec
 import com.example.game.DismissalKind
 import com.example.game.GamePhase
 import com.example.game.LiveMeterSnapshot
+import com.example.game.PlayMode
 import com.example.game.PlayerProfile
 import com.example.game.ShotDirection
 import com.example.game.ShotElevation
@@ -108,7 +109,11 @@ class StadiumSimulation(
     @Volatile var activeBatter: PlayerProfile = battingSquad.batters[0]
     @Volatile var activeBowler: BowlerProfile = bowlingSquad.bowlers[0]
     @Volatile var autoBat: Boolean = false
+    @Volatile var playMode: PlayMode = PlayMode.MANUAL_BAT
     @Volatile var cameraPreset: CameraPreset = CameraPreset.BROADCAST
+    @Volatile var userPitchX: Float = 0.04f
+    @Volatile var userPitchZ: Float = 4.2f
+    @Volatile var userSwingX: Float = -0.18f
 
     var simStage: SimStage = SimStage.IDLE
         private set
@@ -119,6 +124,14 @@ class StadiumSimulation(
     var hitstopTimer = 0f
     var shakeIntensity = 0f
     var crowdExcitement = 0f
+
+    // User Bowling Run-up & Pace Release State
+    private var isUserBowlingApproach = false
+    private var userReleaseLocked = false
+    private var userReleaseProgress: Float? = null
+    private var userPaceGrade: TimingGrade? = null
+    private var userLockedSpeedKmh: Int? = null
+    private var lastUserSpotSignature: String = ""
 
     // Swing State
     var swingRequested = false
@@ -229,9 +242,77 @@ class StadiumSimulation(
         val spread = max(0.032f, skillFactor)
         aiTargetProgress = SWEET_CENTER + (Random.nextFloat() * 2f - 1f) * spread
 
+        isUserBowlingApproach = false
         simStage = SimStage.APPROACH
         stageTimer = 0f
         bounceTriggered = false
+    }
+
+    fun startUserBowlRunUp(bowler: BowlerProfile, batter: PlayerProfile) = synchronized(lock) {
+        activeBowler = bowler
+        activeBatter = batter
+        if (simStage != SimStage.IDLE) return@synchronized
+        resetActorsForBall()
+
+        deliverySpec = null
+        isUserBowlingApproach = true
+        userReleaseLocked = false
+        userReleaseProgress = null
+        userPaceGrade = null
+        userLockedSpeedKmh = null
+
+        pitchMarkerX = userPitchX
+        pitchMarkerZ = userPitchZ
+        pitchMarkerColorHex = bowlingMarkerColor(userPitchZ, userSwingX)
+
+        simStage = SimStage.APPROACH
+        stageTimer = 0f
+        bounceTriggered = false
+    }
+
+    fun releaseUserBowl() = synchronized(lock) {
+        if (!isUserBowlingApproach || simStage != SimStage.APPROACH || userReleaseLocked) return@synchronized
+        val runDuration = 1.25f
+        val progress = (stageTimer / runDuration).coerceIn(0.08f, 1f)
+        lockUserPaceRelease(progress)
+    }
+
+    private fun lockUserPaceRelease(progress: Float) {
+        val diff = progress - SWEET_CENTER
+        val absDiff = abs(diff)
+        val grade = when {
+            absDiff <= 0.068f -> TimingGrade.PERFECT
+            absDiff <= 0.17f -> TimingGrade.GOOD
+            diff < 0f -> TimingGrade.EARLY
+            else -> TimingGrade.LATE
+        }
+        val base = activeBowler.baseSpeedKmh
+        val speed = when (grade) {
+            TimingGrade.PERFECT -> base + 7
+            TimingGrade.GOOD -> base + 1
+            TimingGrade.EARLY -> max(82, base - 18)
+            TimingGrade.LATE, TimingGrade.MISS -> base + 4
+        }
+        userReleaseLocked = true
+        userReleaseProgress = progress
+        userPaceGrade = grade
+        userLockedSpeedKmh = speed
+
+        audioEngine.playUiClick()
+        callbacks.onMeterTick(
+            LiveMeterSnapshot(
+                active = true,
+                progress = progress,
+                sweetCenter = SWEET_CENTER,
+                sweetHalfWidth = 0.068f,
+                goodHalfWidth = 0.17f,
+                lockedValue = progress,
+                lockedGrade = grade,
+                deliveryLabel = classifyUserDeliveryLabel(userPitchZ, userSwingX, grade),
+                speedKmh = speed,
+                isBowlingMeter = true
+            )
+        )
     }
 
     fun triggerSwing(direction: ShotDirection, elevation: ShotElevation) = synchronized(lock) {
@@ -309,10 +390,16 @@ class StadiumSimulation(
         simStage = SimStage.IDLE
         stageTimer = 0f
         deliverySpec = null
+        isUserBowlingApproach = false
+        userReleaseLocked = false
+        userReleaseProgress = null
+        userPaceGrade = null
+        userLockedSpeedKmh = null
+        lastUserSpotSignature = ""
         crowdExcitement = 0f
         pitchMarkerOpacity = 0f
         resetActorsForBall()
-        callbacks.onMeterTick(LiveMeterSnapshot(active = false))
+        callbacks.onMeterTick(LiveMeterSnapshot(active = false, isBowlingMeter = playMode == PlayMode.BOWLING))
     }
 
     fun step(rawDt: Float) = synchronized(lock) {
@@ -362,7 +449,7 @@ class StadiumSimulation(
             batRotZ = -0.15f
         }
 
-        if (phase == GamePhase.TITLE) {
+        if (phase == GamePhase.HOME || phase == GamePhase.TITLE) {
             val orbitAngle = elapsed * 0.12f
             camTargetPos.set(
                 sin(orbitAngle) * 26f,
@@ -377,6 +464,75 @@ class StadiumSimulation(
 
         val spec = deliverySpec
         when {
+            simStage == SimStage.APPROACH && isUserBowlingApproach -> {
+                val timeScale = if (userReleaseLocked) 1.65f else 1f
+                stageTimer += dt * timeScale
+                val runDuration = 1.25f
+                val p = min(stageTimer / runDuration, 1f)
+
+                bowlerPosZ = lerp(-17.5f, BOWLER_RELEASE_Z, p)
+                val stride = sin(elapsed * 18f) * 0.72f
+                bowlerLeftLegRotX = stride
+                bowlerRightLegRotX = -stride
+
+                if (p > 0.55f) {
+                    val armP = (p - 0.55f) / 0.45f
+                    bowlerRightArmRotX = -armP * PI.toFloat() * 1.85f
+                    bowlerLeftArmRotX = lerp(0.6f, -0.4f, armP)
+                } else {
+                    bowlerRightArmRotX = -stride * 0.65f
+                    bowlerLeftArmRotX = stride * 0.65f
+                }
+
+                pitchMarkerX = userPitchX
+                pitchMarkerZ = userPitchZ
+                pitchMarkerColorHex = bowlingMarkerColor(userPitchZ, userSwingX)
+                pitchMarkerOpacity = 0.45f + 0.35f * sin(p * PI.toFloat())
+
+                applyRestingCameraTarget()
+                lerpVec(camPos, camTargetPos, 1f - exp(-6f * dt))
+                lerpVec(camLook, camTargetLook, 1f - exp(-7f * dt))
+
+                if (!userReleaseLocked) {
+                    callbacks.onMeterTick(
+                        LiveMeterSnapshot(
+                            active = true,
+                            progress = p,
+                            sweetCenter = SWEET_CENTER,
+                            sweetHalfWidth = 0.068f,
+                            goodHalfWidth = 0.17f,
+                            lockedValue = null,
+                            lockedGrade = null,
+                            deliveryLabel = classifyUserDeliveryLabel(userPitchZ, userSwingX, null),
+                            speedKmh = activeBowler.baseSpeedKmh,
+                            isBowlingMeter = true
+                        )
+                    )
+                }
+
+                if (p >= 1f) {
+                    if (!userReleaseLocked) {
+                        lockUserPaceRelease(1.0f)
+                    }
+                    val finalGrade = userPaceGrade ?: TimingGrade.LATE
+                    val builtSpec = buildUserDeliverySpec(activeBowler, finalGrade)
+                    deliverySpec = builtSpec
+                    isUserBowlingApproach = false
+                    pitchMarkerX = builtSpec.pitchX
+                    pitchMarkerZ = builtSpec.pitchZ
+                    pitchMarkerColorHex = bowlingMarkerColor(builtSpec.pitchZ, builtSpec.swingX)
+                    planAiBatterVsUserDelivery(builtSpec, activeBatter, finalGrade)
+
+                    simStage = SimStage.IN_FLIGHT
+                    stageTimer = 0f
+                    ballVisible = true
+                    ballPos.set(0.32f, 2.02f, BOWLER_RELEASE_Z)
+                    ballSpinRate = if (builtSpec.kind == DeliveryKind.OFF_SPIN || abs(builtSpec.swingX) > 0.28f) 28f else 17f
+                    trailActiveCount = 0
+                    callbacks.onBallReleased(builtSpec)
+                }
+            }
+
             simStage == SimStage.APPROACH && spec != null -> {
                 stageTimer += dt
                 val runDuration = 1.15f
@@ -440,25 +596,45 @@ class StadiumSimulation(
                 ballRotX += ballSpinRate * dt
                 pushTrail(ballPos, 10)
 
-                val bonus = battingSquad.sweetSpotBonus + activeBatter.timingWindowBonus
-                callbacks.onMeterTick(
-                    LiveMeterSnapshot(
-                        active = true,
-                        progress = min(progress, 1.05f),
-                        sweetCenter = SWEET_CENTER,
-                        sweetHalfWidth = 0.064f + bonus,
-                        goodHalfWidth = 0.16f + bonus,
-                        lockedValue = lockedProgress,
-                        lockedGrade = lockedGrade,
-                        deliveryLabel = spec.label,
-                        speedKmh = spec.speedKmh
+                if (playMode == PlayMode.BOWLING) {
+                    callbacks.onMeterTick(
+                        LiveMeterSnapshot(
+                            active = true,
+                            progress = userReleaseProgress ?: 1f,
+                            sweetCenter = SWEET_CENTER,
+                            sweetHalfWidth = 0.068f,
+                            goodHalfWidth = 0.17f,
+                            lockedValue = userReleaseProgress,
+                            lockedGrade = userPaceGrade,
+                            deliveryLabel = spec.label,
+                            speedKmh = spec.speedKmh,
+                            isBowlingMeter = true
+                        )
                     )
-                )
+                } else {
+                    val bonus = battingSquad.sweetSpotBonus + activeBatter.timingWindowBonus
+                    callbacks.onMeterTick(
+                        LiveMeterSnapshot(
+                            active = true,
+                            progress = min(progress, 1.05f),
+                            sweetCenter = SWEET_CENTER,
+                            sweetHalfWidth = 0.064f + bonus,
+                            goodHalfWidth = 0.16f + bonus,
+                            lockedValue = lockedProgress,
+                            lockedGrade = lockedGrade,
+                            deliveryLabel = spec.label,
+                            speedKmh = spec.speedKmh,
+                            isBowlingMeter = false
+                        )
+                    )
+                }
 
                 bowlerLeftLegRotX *= 0.9f
                 bowlerRightLegRotX *= 0.9f
 
-                if (autoBat && !swingRequested && progress >= aiTargetProgress) {
+                val aiSwingsNow = (autoBat || playMode == PlayMode.BOWLING) &&
+                    !swingRequested && progress >= aiTargetProgress
+                if (aiSwingsNow) {
                     triggerSwingInternal(aiShotDir, aiShotElev, spec)
                 }
 
@@ -587,6 +763,14 @@ class StadiumSimulation(
             }
 
             else -> {
+                if (playMode == PlayMode.BOWLING && phase == GamePhase.PLAYING) {
+                    pitchMarkerX = userPitchX
+                    pitchMarkerZ = userPitchZ
+                    pitchMarkerColorHex = bowlingMarkerColor(userPitchZ, userSwingX)
+                    pitchMarkerOpacity = 0.58f + 0.16f * sin(elapsed * 4.5f)
+                } else {
+                    pitchMarkerOpacity = 0f
+                }
                 applyRestingCameraTarget()
                 lerpVec(camPos, camTargetPos, 1f - exp(-4f * dt))
                 lerpVec(camLook, camTargetLook, 1f - exp(-4.5f * dt))
@@ -653,6 +837,10 @@ class StadiumSimulation(
             CameraPreset.AERIAL_3D -> {
                 camTargetPos.set(0.6f, 22.0f, 39.0f)
                 camTargetLook.set(0f, 1.5f, -6.0f)
+            }
+            CameraPreset.BOWLER_END -> {
+                camTargetPos.set(0.55f, 3.3f, -15.4f)
+                camTargetLook.set(0f, 0.85f, 9.8f)
             }
             CameraPreset.STUMP_CAM -> {
                 camTargetPos.set(-0.22f, 1.38f, 12.15f)
@@ -875,6 +1063,165 @@ class StadiumSimulation(
             bounceY = bounceY,
             travelTime = travelTime
         )
+    }
+
+    private fun buildUserDeliverySpec(bowler: BowlerProfile, paceGrade: TimingGrade): DeliverySpec {
+        val base = bowler.baseSpeedKmh.toFloat()
+        val speedKmh = when (paceGrade) {
+            TimingGrade.PERFECT -> base + 7f
+            TimingGrade.GOOD -> base + 1f
+            TimingGrade.EARLY -> max(82f, base - 18f)
+            TimingGrade.LATE, TimingGrade.MISS -> base + 4f
+        }
+        val scatterX = when (paceGrade) {
+            TimingGrade.PERFECT -> (Random.nextFloat() - 0.5f) * 0.04f
+            TimingGrade.GOOD -> (Random.nextFloat() - 0.5f) * 0.10f
+            TimingGrade.EARLY -> (Random.nextFloat() - 0.5f) * 0.12f
+            TimingGrade.LATE, TimingGrade.MISS -> (Random.nextFloat() - 0.5f) * 0.34f
+        }
+        val scatterZ = when (paceGrade) {
+            TimingGrade.PERFECT -> (Random.nextFloat() - 0.5f) * 0.18f
+            TimingGrade.GOOD -> (Random.nextFloat() - 0.5f) * 0.45f
+            TimingGrade.EARLY -> -0.35f + (Random.nextFloat() - 0.5f) * 0.40f
+            TimingGrade.LATE, TimingGrade.MISS -> -1.1f + (Random.nextFloat() - 0.5f) * 1.0f
+        }
+        val pitchX = (userPitchX + scatterX).coerceIn(-0.62f, 0.62f)
+        val pitchZ = (userPitchZ + scatterZ).coerceIn(-1.4f, 8.2f)
+        val swingFactor = when (paceGrade) {
+            TimingGrade.PERFECT -> 1.12f
+            TimingGrade.GOOD -> 1.0f
+            TimingGrade.EARLY -> 1.06f
+            TimingGrade.LATE, TimingGrade.MISS -> 0.72f
+        }
+        val swingX = (userSwingX * swingFactor).coerceIn(-0.52f, 0.52f)
+
+        val bounceY = when {
+            pitchZ >= 6.4f -> lerp(0.45f, 0.24f, ((pitchZ - 6.4f) / 1.8f).coerceIn(0f, 1f))
+            pitchZ >= 3.8f -> lerp(0.86f, 0.45f, ((pitchZ - 3.8f) / 2.6f).coerceIn(0f, 1f))
+            pitchZ >= 0.8f -> lerp(1.16f, 0.86f, ((pitchZ - 0.8f) / 3.0f).coerceIn(0f, 1f))
+            else -> lerp(1.56f, 1.16f, ((pitchZ + 1.4f) / 2.2f).coerceIn(0f, 1f))
+        }
+
+        val kind = when {
+            paceGrade == TimingGrade.EARLY -> DeliveryKind.SLOW_CUTTER
+            pitchZ >= 6.4f -> DeliveryKind.FAST_YORKER
+            pitchZ <= 0.8f -> DeliveryKind.BOUNCER
+            abs(swingX) >= 0.30f && base < 115f -> DeliveryKind.OFF_SPIN
+            else -> DeliveryKind.SEAM_GOOD
+        }
+
+        val normalized = ((speedKmh - 80f) / 72f).coerceIn(0f, 1f)
+        val travelTime = lerp(0.92f, 0.56f, normalized)
+        val label = classifyUserDeliveryLabel(pitchZ, swingX, paceGrade)
+
+        return DeliverySpec(
+            kind = kind,
+            label = label,
+            speedKmh = kotlin.math.round(speedKmh).toInt(),
+            pitchX = pitchX,
+            pitchZ = pitchZ,
+            swingX = swingX,
+            bounceY = bounceY,
+            travelTime = travelTime
+        )
+    }
+
+    private fun planAiBatterVsUserDelivery(
+        spec: DeliverySpec,
+        batter: PlayerProfile,
+        paceGrade: TimingGrade
+    ) {
+        val endX = spec.pitchX + spec.swingX
+        val stumpThreat = (1f - (abs(endX) / 0.28f).coerceIn(0f, 1f)) * 0.28f
+        val offSign = if (batter.hand == BattingHand.LHB) -1f else 1f
+        val inCorridor = (endX * offSign) in 0.14f..0.40f
+        val corridorBonus = if (inCorridor) 0.22f else 0f
+        val yorkerBonus = if (spec.pitchZ >= 6.4f) 0.26f else 0f
+        val bouncerBonus = if (spec.pitchZ <= 0.7f && spec.speedKmh >= 130) 0.18f else 0f
+        val swingBonus = (abs(spec.swingX) / 0.45f).coerceIn(0f, 1f) * 0.20f
+        val paceBonus = when (paceGrade) {
+            TimingGrade.PERFECT -> 0.24f
+            TimingGrade.GOOD -> 0.10f
+            TimingGrade.EARLY -> 0.16f
+            TimingGrade.LATE, TimingGrade.MISS -> -0.26f
+        }
+
+        val lenBucket = when {
+            spec.pitchZ >= 6.4f -> "Y"
+            spec.pitchZ >= 4.2f -> "F"
+            spec.pitchZ >= 0.8f -> "G"
+            else -> "S"
+        }
+        val swingBucket = when {
+            spec.swingX > 0.10f -> "R"
+            spec.swingX < -0.10f -> "L"
+            else -> "S"
+        }
+        val sig = "$lenBucket:$swingBucket:${paceGrade.name}"
+        val variationMod = if (sig == lastUserSpotSignature) -0.20f else 0.12f
+        lastUserSpotSignature = sig
+
+        val batterResist = 0.28f + batter.timingWindowBonus * 2.8f + (batter.powerRating - 1.0f) * 0.25f
+        val danger = (stumpThreat + corridorBonus + yorkerBonus + bouncerBonus + swingBonus + paceBonus + variationMod - batterResist * 0.45f)
+            .coerceIn(0.05f, 0.95f)
+
+        val dirs = ShotDirection.entries
+        aiShotDir = when {
+            spec.pitchZ <= 0.7f -> ShotDirection.LEFT
+            endX * offSign > 0.15f -> ShotDirection.RIGHT
+            endX * offSign < -0.12f -> ShotDirection.LEFT
+            else -> dirs[Random.nextInt(dirs.size)]
+        }
+        aiShotElev = if (Random.nextFloat() < (0.42f + (1f - danger) * 0.35f)) {
+            ShotElevation.LOFTED
+        } else {
+            ShotElevation.GROUNDED
+        }
+
+        val roll = Random.nextFloat()
+        val bonus = battingSquad.sweetSpotBonus + batter.timingWindowBonus
+        val edgeHalf = 0.245f
+        val goodHalf = 0.16f + bonus
+
+        aiTargetProgress = when {
+            // High danger can completely beat the bat -> BOWLED if on stumps!
+            roll < danger * 0.46f -> {
+                val sign = if (Random.nextBoolean()) 1f else -1f
+                SWEET_CENTER + sign * (edgeHalf + 0.03f + Random.nextFloat() * 0.06f)
+            }
+            // Mistimed edge -> CAUGHT or dot/single
+            roll < danger * 0.86f -> {
+                val sign = if (Random.nextBoolean()) 1f else -1f
+                SWEET_CENTER + sign * (goodHalf + 0.02f + Random.nextFloat() * 0.055f)
+            }
+            // Clean hit by batter
+            else -> {
+                SWEET_CENTER + (Random.nextFloat() * 2f - 1f) * (0.04f + (1f - danger) * 0.06f)
+            }
+        }
+    }
+
+    private fun bowlingMarkerColor(pitchZ: Float, swingX: Float): Int = when {
+        pitchZ >= 6.4f -> 0xEF4444
+        pitchZ <= 0.8f -> 0x38BDF8
+        abs(swingX) >= 0.28f -> 0xA855F7
+        else -> 0xF59E0B
+    }
+
+    private fun classifyUserDeliveryLabel(pitchZ: Float, swingX: Float, paceGrade: TimingGrade?): String {
+        if (paceGrade == TimingGrade.EARLY) return "Slower Surprise"
+        val lengthPart = when {
+            pitchZ >= 6.4f -> "Yorker"
+            pitchZ >= 4.2f -> "Full"
+            pitchZ >= 0.8f -> "Good Length"
+            else -> "Bouncer"
+        }
+        val movePart = when {
+            swingX <= -0.22f -> "Sharp Swing"
+            swingX >= 0.22f -> "Big Movement"
+            else -> "Seam"
+        }
+        return "$lengthPart · $movePart"
     }
 
     private fun evaluateShot(

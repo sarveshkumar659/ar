@@ -25,7 +25,9 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Assessment
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.EmojiEvents
@@ -33,6 +35,7 @@ import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -69,7 +72,8 @@ import java.util.Locale
 fun PauseModal(
     onResume: () -> Unit,
     onRestart: () -> Unit,
-    onQuitToTitle: () -> Unit
+    onQuitToTitle: () -> Unit,
+    onGoHome: () -> Unit
 ) {
     BackHandler(onBack = onResume)
 
@@ -161,9 +165,32 @@ fun PauseModal(
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Filled.Home, contentDescription = null, tint = StadiumColors.TextSecondary, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Filled.Tune, contentDescription = null, tint = StadiumColors.TextSecondary, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Return to Lobby", fontFamily = BodyFontFamily, fontWeight = FontWeight.Medium, fontSize = 13.sp, color = StadiumColors.TextSecondary)
+                        Text("Match Setup", fontFamily = BodyFontFamily, fontWeight = FontWeight.Medium, fontSize = 13.sp, color = StadiumColors.TextSecondary)
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Surface(
+                    onClick = onGoHome,
+                    shape = RoundedCornerShape(8.dp),
+                    color = StadiumColors.CardDark,
+                    border = BorderStroke(1.dp, StadiumColors.BorderSubtle),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("pause_home_button")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Filled.Home, contentDescription = null, tint = StadiumColors.AmberGold, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Return Home", fontFamily = BodyFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = StadiumColors.AmberGold)
                     }
                 }
             }
@@ -176,14 +203,22 @@ fun MatchOverModal(
     state: CricketUiState,
     onPlayAgain: () -> Unit,
     onChangeSquad: () -> Unit,
+    onGoHome: () -> Unit,
     onOpenLeaderboard: () -> Unit
 ) {
-    BackHandler(onBack = onChangeSquad)
+    BackHandler(onBack = onGoHome)
 
-    val won = state.runs >= state.targetRuns
+    val won = if (state.isBowlingMode) {
+        state.wickets >= 5 || state.runs < state.targetRuns
+    } else {
+        state.runs >= state.targetRuns
+    }
     val strikeRate = if (state.ballsBowled > 0) {
         String.format(Locale.US, "%.1f", (state.runs.toDouble() / state.ballsBowled) * 100.0)
     } else "0.0"
+    val economyRate = if (state.ballsBowled > 0) {
+        String.format(Locale.US, "%.2f", (state.runs.toDouble() / state.ballsBowled) * 6.0)
+    } else "0.00"
     val oversStr = "${state.ballsBowled / 6}.${state.ballsBowled % 6}"
 
     Box(
@@ -213,39 +248,67 @@ fun MatchOverModal(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        val headerSquad = if (state.isBowlingMode) state.bowlingSquad else state.battingSquad
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                             modifier = Modifier.weight(1f)
                         ) {
                             PlayerPortrait(
-                                resId = state.battingSquad.portraitResId,
-                                contentDescription = state.battingSquad.name,
-                                accentColor = state.battingSquad.primaryColor,
+                                resId = headerSquad.portraitResId,
+                                contentDescription = headerSquad.name,
+                                accentColor = headerSquad.primaryColor,
                                 size = 48.dp
                             )
                             Column {
                                 Text(
-                                    text = "${state.battingSquad.name} vs ${state.bowlingSquad.name} · ${state.oversFormat.overs} Ov",
+                                    text = if (state.isBowlingMode) {
+                                        "${state.bowlingSquad.name} vs ${state.battingSquad.name} · ${state.oversFormat.overs} Ov"
+                                    } else {
+                                        "${state.battingSquad.name} vs ${state.bowlingSquad.name} · ${state.oversFormat.overs} Ov"
+                                    },
                                     fontFamily = BodyFontFamily,
                                     fontSize = 11.sp,
                                     color = StadiumColors.TextMuted
                                 )
-                                Text(
-                                    text = if (won) {
+                                val titleHeadline = if (state.isBowlingMode) {
+                                    when {
+                                        state.wickets >= 5 -> "All Out! Victory!"
+                                        won -> "Defended by ${state.targetRuns - state.runs} Runs!"
+                                        else -> "AI Chased Target"
+                                    }
+                                } else {
+                                    if (won) {
                                         "Victory by ${(6 - state.wickets).coerceAtLeast(1)} Wickets"
                                     } else {
                                         "Fell ${state.targetRuns - state.runs} Runs Short"
-                                    },
+                                    }
+                                }
+                                Text(
+                                    text = titleHeadline,
                                     fontFamily = DisplayFontFamily,
                                     fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 28.sp,
+                                    fontSize = 26.sp,
                                     color = Color.White
                                 )
                             }
                         }
 
-                        if (state.isNewRecord) {
+                        if (state.isBowlingMode) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (won) StadiumColors.Emerald else StadiumColors.CardElevated
+                            ) {
+                                Text(
+                                    text = if (won) "${state.wickets} Wickets" else "Bowling",
+                                    fontFamily = BodyFontFamily,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (won) Color(0xFF090D16) else StadiumColors.TextSecondary,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                )
+                            }
+                        } else if (state.isNewRecord) {
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
                                 color = StadiumColors.AmberGold
@@ -274,94 +337,169 @@ fun MatchOverModal(
 
                 // Key Metrics Grid (2x2)
                 Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        MetricBox(
-                            label = "Final Total",
-                            value = "${state.runs}/${state.wickets}",
-                            sub = "$oversStr Overs",
-                            valueColor = Color.White,
-                            modifier = Modifier.weight(1f)
-                        )
-                        MetricBox(
-                            label = "Strike Rate",
-                            value = strikeRate,
-                            sub = "${state.ballsBowled} Balls Faced",
-                            valueColor = StadiumColors.AmberGold,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        MetricBox(
-                            label = "Boundaries",
-                            value = "${state.fours} / ${state.sixes}",
-                            sub = "4s / 6s",
-                            valueColor = StadiumColors.Emerald,
-                            modifier = Modifier.weight(1f)
-                        )
-                        MetricBox(
-                            label = "Sweet-Spot Hits",
-                            value = "${state.perfectShots}",
-                            sub = "Perfect Timing",
-                            valueColor = StadiumColors.TextPrimary,
-                            modifier = Modifier.weight(1f)
-                        )
+                    if (state.isBowlingMode) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            MetricBox(
+                                label = "AI Score",
+                                value = "${state.runs}/${state.wickets}",
+                                sub = "$oversStr Overs · Target ${state.targetRuns}",
+                                valueColor = Color.White,
+                                modifier = Modifier.weight(1f)
+                            )
+                            MetricBox(
+                                label = "Economy Rate",
+                                value = economyRate,
+                                sub = "${state.ballsBowled} Balls Bowled",
+                                valueColor = StadiumColors.AmberGold,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            MetricBox(
+                                label = "Dot Balls",
+                                value = "${state.dotBalls}",
+                                sub = "${state.fours}×4 / ${state.sixes}×6 Conceded",
+                                valueColor = StadiumColors.Emerald,
+                                modifier = Modifier.weight(1f)
+                            )
+                            MetricBox(
+                                label = "Fastest Ball",
+                                value = "${if (state.fastestBallKmh > 0) state.fastestBallKmh else state.activeBowler.baseSpeedKmh} km/h",
+                                sub = "Top Delivery Speed",
+                                valueColor = StadiumColors.TextPrimary,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    } else {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            MetricBox(
+                                label = "Final Total",
+                                value = "${state.runs}/${state.wickets}",
+                                sub = "$oversStr Overs",
+                                valueColor = Color.White,
+                                modifier = Modifier.weight(1f)
+                            )
+                            MetricBox(
+                                label = "Strike Rate",
+                                value = strikeRate,
+                                sub = "${state.ballsBowled} Balls Faced",
+                                valueColor = StadiumColors.AmberGold,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            MetricBox(
+                                label = "Boundaries",
+                                value = "${state.fours} / ${state.sixes}",
+                                sub = "4s / 6s",
+                                valueColor = StadiumColors.Emerald,
+                                modifier = Modifier.weight(1f)
+                            )
+                            MetricBox(
+                                label = "Sweet-Spot Hits",
+                                value = "${state.perfectShots}",
+                                sub = "Perfect Timing",
+                                valueColor = StadiumColors.TextPrimary,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
                     }
                 }
 
                 HorizontalDivider(color = StadiumColors.BorderSubtle)
 
-                // Scorecard Table
+                // Scorecard Table (Bowling Figures in Bowling Mode, Batting Scorecard otherwise)
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 18.dp, vertical = 12.dp)
                 ) {
-                    Row(modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
-                        Text("Batter", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = StadiumColors.TextMuted, modifier = Modifier.weight(1.6f))
-                        Text("Status", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = StadiumColors.TextMuted, modifier = Modifier.weight(1.4f))
-                        Text("R", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = StadiumColors.TextMuted, textAlign = TextAlign.End, modifier = Modifier.width(30.dp))
-                        Text("B", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = StadiumColors.TextMuted, textAlign = TextAlign.End, modifier = Modifier.width(30.dp))
-                        Text("4s", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = StadiumColors.TextMuted, textAlign = TextAlign.End, modifier = Modifier.width(26.dp))
-                        Text("6s", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = StadiumColors.TextMuted, textAlign = TextAlign.End, modifier = Modifier.width(26.dp))
-                    }
-                    HorizontalDivider(color = StadiumColors.BorderSubtle)
-                    state.scorecard.filter { it.balls > 0 || !it.out }.forEach { row ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = row.player.name,
-                                fontFamily = BodyFontFamily,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = Color.White,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1.6f).padding(end = 6.dp)
-                            )
-                            Text(
-                                text = when {
-                                    row.out -> row.dismissalText
-                                    row.balls > 0 -> "Not Out"
-                                    else -> "Did not bat"
-                                },
-                                fontFamily = BodyFontFamily,
-                                fontSize = 11.sp,
-                                color = StadiumColors.TextMuted,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1.4f).padding(end = 6.dp)
-                            )
-                            Text("${row.runs}", fontFamily = MonoFontFamily, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White, textAlign = TextAlign.End, modifier = Modifier.width(30.dp))
-                            Text("${row.balls}", fontFamily = MonoFontFamily, fontSize = 12.sp, color = StadiumColors.TextSecondary, textAlign = TextAlign.End, modifier = Modifier.width(30.dp))
-                            Text("${row.fours}", fontFamily = MonoFontFamily, fontSize = 12.sp, color = StadiumColors.TextSecondary, textAlign = TextAlign.End, modifier = Modifier.width(26.dp))
-                            Text("${row.sixes}", fontFamily = MonoFontFamily, fontSize = 12.sp, color = StadiumColors.TextSecondary, textAlign = TextAlign.End, modifier = Modifier.width(26.dp))
+                    if (state.isBowlingMode) {
+                        Row(modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
+                            Text("Bowler", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = StadiumColors.TextMuted, modifier = Modifier.weight(1.8f))
+                            Text("O", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = StadiumColors.TextMuted, textAlign = TextAlign.End, modifier = Modifier.width(34.dp))
+                            Text("R", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = StadiumColors.TextMuted, textAlign = TextAlign.End, modifier = Modifier.width(32.dp))
+                            Text("W", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = StadiumColors.TextMuted, textAlign = TextAlign.End, modifier = Modifier.width(28.dp))
+                            Text("Dots", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = StadiumColors.TextMuted, textAlign = TextAlign.End, modifier = Modifier.width(34.dp))
+                            Text("Econ", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = StadiumColors.TextMuted, textAlign = TextAlign.End, modifier = Modifier.width(42.dp))
                         }
-                        HorizontalDivider(color = Color.White.copy(alpha = 0.06f))
+                        HorizontalDivider(color = StadiumColors.BorderSubtle)
+                        state.bowlerStats.forEach { stat ->
+                            val ov = "${stat.balls / 6}.${stat.balls % 6}"
+                            val ec = if (stat.balls > 0) String.format(Locale.US, "%.1f", (stat.runsConceded.toDouble() / stat.balls) * 6.0) else "0.0"
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = stat.bowler.name,
+                                    fontFamily = BodyFontFamily,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1.8f).padding(end = 6.dp)
+                                )
+                                Text(ov, fontFamily = MonoFontFamily, fontSize = 12.sp, color = StadiumColors.TextSecondary, textAlign = TextAlign.End, modifier = Modifier.width(34.dp))
+                                Text("${stat.runsConceded}", fontFamily = MonoFontFamily, fontSize = 12.sp, color = Color.White, textAlign = TextAlign.End, modifier = Modifier.width(32.dp))
+                                Text("${stat.wickets}", fontFamily = MonoFontFamily, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = StadiumColors.AmberGold, textAlign = TextAlign.End, modifier = Modifier.width(28.dp))
+                                Text("${stat.dots}", fontFamily = MonoFontFamily, fontSize = 12.sp, color = StadiumColors.Emerald, textAlign = TextAlign.End, modifier = Modifier.width(34.dp))
+                                Text(ec, fontFamily = MonoFontFamily, fontSize = 12.sp, color = StadiumColors.TextSecondary, textAlign = TextAlign.End, modifier = Modifier.width(42.dp))
+                            }
+                            HorizontalDivider(color = Color.White.copy(alpha = 0.06f))
+                        }
+                    } else {
+                        Row(modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
+                            Text("Batter", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = StadiumColors.TextMuted, modifier = Modifier.weight(1.6f))
+                            Text("Status", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = StadiumColors.TextMuted, modifier = Modifier.weight(1.4f))
+                            Text("R", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = StadiumColors.TextMuted, textAlign = TextAlign.End, modifier = Modifier.width(30.dp))
+                            Text("B", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = StadiumColors.TextMuted, textAlign = TextAlign.End, modifier = Modifier.width(30.dp))
+                            Text("4s", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = StadiumColors.TextMuted, textAlign = TextAlign.End, modifier = Modifier.width(26.dp))
+                            Text("6s", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = StadiumColors.TextMuted, textAlign = TextAlign.End, modifier = Modifier.width(26.dp))
+                        }
+                        HorizontalDivider(color = StadiumColors.BorderSubtle)
+                        state.scorecard.filter { it.balls > 0 || !it.out }.forEach { row ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = row.player.name,
+                                    fontFamily = BodyFontFamily,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1.6f).padding(end = 6.dp)
+                                )
+                                Text(
+                                    text = when {
+                                        row.out -> row.dismissalText
+                                        row.balls > 0 -> "Not Out"
+                                        else -> "Did not bat"
+                                    },
+                                    fontFamily = BodyFontFamily,
+                                    fontSize = 11.sp,
+                                    color = StadiumColors.TextMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1.4f).padding(end = 6.dp)
+                                )
+                                Text("${row.runs}", fontFamily = MonoFontFamily, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White, textAlign = TextAlign.End, modifier = Modifier.width(30.dp))
+                                Text("${row.balls}", fontFamily = MonoFontFamily, fontSize = 12.sp, color = StadiumColors.TextSecondary, textAlign = TextAlign.End, modifier = Modifier.width(30.dp))
+                                Text("${row.fours}", fontFamily = MonoFontFamily, fontSize = 12.sp, color = StadiumColors.TextSecondary, textAlign = TextAlign.End, modifier = Modifier.width(26.dp))
+                                Text("${row.sixes}", fontFamily = MonoFontFamily, fontSize = 12.sp, color = StadiumColors.TextSecondary, textAlign = TextAlign.End, modifier = Modifier.width(26.dp))
+                            }
+                            HorizontalDivider(color = Color.White.copy(alpha = 0.06f))
+                        }
                     }
                 }
 
@@ -370,24 +508,26 @@ fun MatchOverModal(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(StadiumColors.FooterDark)
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Surface(
-                        onClick = onOpenLeaderboard,
+                        onClick = onGoHome,
                         shape = RoundedCornerShape(8.dp),
                         color = StadiumColors.CardElevated,
                         border = BorderStroke(1.dp, StadiumColors.BorderSubtle),
-                        modifier = Modifier.heightIn(min = 48.dp)
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("match_over_home_button")
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 12.dp),
+                            modifier = Modifier.padding(horizontal = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Icon(Icons.Filled.EmojiEvents, contentDescription = null, tint = StadiumColors.AmberGold, modifier = Modifier.size(16.dp))
-                            Text("High Scores", fontFamily = BodyFontFamily, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                            Icon(Icons.Filled.Home, contentDescription = null, tint = StadiumColors.AmberGold, modifier = Modifier.size(16.dp))
+                            Text("Home", fontFamily = BodyFontFamily, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
                         }
                     }
 
@@ -396,15 +536,36 @@ fun MatchOverModal(
                         shape = RoundedCornerShape(8.dp),
                         color = StadiumColors.CardDark,
                         border = BorderStroke(1.dp, StadiumColors.BorderSubtle),
-                        modifier = Modifier.heightIn(min = 48.dp)
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("match_over_squads_button")
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 12.dp),
+                            modifier = Modifier.padding(horizontal = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Icon(Icons.Filled.Groups, contentDescription = null, tint = StadiumColors.TextSecondary, modifier = Modifier.size(16.dp))
                             Text("Squads", fontFamily = BodyFontFamily, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = StadiumColors.TextSecondary)
+                        }
+                    }
+
+                    if (!state.isBowlingMode) {
+                        Surface(
+                            onClick = onOpenLeaderboard,
+                            shape = RoundedCornerShape(8.dp),
+                            color = StadiumColors.CardElevated,
+                            border = BorderStroke(1.dp, StadiumColors.BorderSubtle),
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(Icons.Filled.EmojiEvents, contentDescription = null, tint = StadiumColors.AmberGold, modifier = Modifier.size(16.dp))
+                                Text("Board", fontFamily = BodyFontFamily, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                            }
                         }
                     }
 
@@ -694,3 +855,334 @@ fun HighScoreModal(
         }
     }
 }
+
+@Composable
+fun ScorecardBottomSheet(
+    state: CricketUiState,
+    onClose: () -> Unit,
+    onOpenLeaderboard: () -> Unit
+) {
+    BackHandler(onBack = onClose)
+
+    var activeTab by remember(state.isBowlingMode) {
+        mutableStateOf(if (state.isBowlingMode) 1 else 0)
+    }
+
+    val oversStr = "${state.ballsBowled / 6}.${state.ballsBowled % 6}"
+    val crr = if (state.ballsBowled > 0) {
+        String.format(Locale.US, "%.2f", (state.runs.toDouble() / state.ballsBowled) * 6.0)
+    } else "0.00"
+    val hasMatchData = state.scorecard.isNotEmpty()
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.72f))
+            .clickable(onClick = onClose),
+        contentAlignment = Alignment.BottomCenter
+    ) {
+        Surface(
+            shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+            color = StadiumColors.PanelDark,
+            border = BorderStroke(1.dp, StadiumColors.BorderSubtle),
+            tonalElevation = 10.dp,
+            modifier = Modifier
+                .widthIn(max = 680.dp)
+                .fillMaxWidth()
+                .clickable(enabled = false) {}
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+            ) {
+                // Drag Handle
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 10.dp, bottom = 4.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(40.dp)
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(Color.White.copy(alpha = 0.25f))
+                    )
+                }
+
+                // Header
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Assessment,
+                            contentDescription = null,
+                            tint = StadiumColors.AmberGold,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Column {
+                            Text(
+                                text = "Match Scorecard",
+                                fontFamily = DisplayFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 24.sp,
+                                color = Color.White
+                            )
+                            Text(
+                                text = if (hasMatchData) {
+                                    "${state.battingSquad.shortName} ${state.runs}/${state.wickets} ($oversStr Ov) · CRR $crr · Target ${state.targetRuns}"
+                                } else {
+                                    "${state.userSquad.shortName} vs ${state.oppSquad.shortName} · ${state.oversFormat.overs} Ov Format"
+                                },
+                                fontFamily = MonoFontFamily,
+                                fontSize = 11.sp,
+                                color = StadiumColors.AmberGold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    IconButton(
+                        onClick = onClose,
+                        modifier = Modifier.testTag("close_scorecard_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Close,
+                            contentDescription = "Close scorecard",
+                            tint = StadiumColors.TextSecondary
+                        )
+                    }
+                }
+
+                // Tabs: Batting Card / Bowling Figures
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .padding(bottom = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf(0 to "Batting Card", 1 to "Bowling Figures").forEach { (idx, label) ->
+                        val selected = activeTab == idx
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (selected) StadiumColors.AmberGold else StadiumColors.CardDark)
+                                .border(
+                                    1.dp,
+                                    if (selected) StadiumColors.AmberGold else StadiumColors.BorderSubtle,
+                                    RoundedCornerShape(10.dp)
+                                )
+                                .clickable { activeTab = idx }
+                                .testTag("scorecard_tab_$idx"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = label,
+                                fontFamily = BodyFontFamily,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (selected) Color(0xFF090D16) else StadiumColors.TextSecondary
+                            )
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = StadiumColors.BorderSubtle)
+
+                // Body
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 200.dp, max = 360.dp)
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                ) {
+                    if (!hasMatchData) {
+                        val previewBatters = state.battingSquad.batters
+                        val previewBowlers = state.bowlingSquad.bowlers
+                        Text(
+                            text = if (activeTab == 0) {
+                                "${state.battingSquad.name} Batting Lineup"
+                            } else {
+                                "${state.bowlingSquad.name} Bowling Attack"
+                            },
+                            fontFamily = BodyFontFamily,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = StadiumColors.TextSecondary
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        if (activeTab == 0) {
+                            previewBatters.forEachIndexed { idx, p ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("${idx + 1}. ${p.name}", fontFamily = BodyFontFamily, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Color.White)
+                                    Text("${p.role} · ${p.hand.name}", fontFamily = MonoFontFamily, fontSize = 11.sp, color = StadiumColors.TextMuted)
+                                }
+                                HorizontalDivider(color = Color.White.copy(alpha = 0.06f))
+                            }
+                        } else {
+                            previewBowlers.forEach { b ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(b.name, fontFamily = BodyFontFamily, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Color.White)
+                                    Text("${b.style} · ${b.baseSpeedKmh} km/h", fontFamily = MonoFontFamily, fontSize = 11.sp, color = StadiumColors.AmberGold)
+                                }
+                                HorizontalDivider(color = Color.White.copy(alpha = 0.06f))
+                            }
+                        }
+                    } else if (activeTab == 0) {
+                        Row(modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
+                            Text("Batter", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = StadiumColors.TextMuted, modifier = Modifier.weight(1.6f))
+                            Text("Status", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = StadiumColors.TextMuted, modifier = Modifier.weight(1.3f))
+                            Text("R", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = StadiumColors.TextMuted, textAlign = TextAlign.End, modifier = Modifier.width(30.dp))
+                            Text("B", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = StadiumColors.TextMuted, textAlign = TextAlign.End, modifier = Modifier.width(28.dp))
+                            Text("4/6", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = StadiumColors.TextMuted, textAlign = TextAlign.End, modifier = Modifier.width(34.dp))
+                            Text("SR", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = StadiumColors.TextMuted, textAlign = TextAlign.End, modifier = Modifier.width(42.dp))
+                        }
+                        HorizontalDivider(color = StadiumColors.BorderSubtle)
+                        state.scorecard.forEachIndexed { idx, row ->
+                            val isStriker = idx == state.activeBatterIndex && !row.out
+                            val sr = if (row.balls > 0) String.format(Locale.US, "%.0f", (row.runs.toDouble() / row.balls) * 100.0) else "0"
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = if (isStriker) "${row.player.name} *" else row.player.name,
+                                    fontFamily = BodyFontFamily,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (isStriker) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (isStriker) StadiumColors.AmberGold else Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1.6f).padding(end = 6.dp)
+                                )
+                                Text(
+                                    text = when {
+                                        row.out -> row.dismissalText
+                                        isStriker -> "Batting"
+                                        row.balls > 0 -> "Not Out"
+                                        else -> "Yet to bat"
+                                    },
+                                    fontFamily = BodyFontFamily,
+                                    fontSize = 11.sp,
+                                    color = if (isStriker) StadiumColors.Emerald else StadiumColors.TextMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1.3f).padding(end = 6.dp)
+                                )
+                                Text("${row.runs}", fontFamily = MonoFontFamily, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White, textAlign = TextAlign.End, modifier = Modifier.width(30.dp))
+                                Text("${row.balls}", fontFamily = MonoFontFamily, fontSize = 12.sp, color = StadiumColors.TextSecondary, textAlign = TextAlign.End, modifier = Modifier.width(28.dp))
+                                Text("${row.fours}/${row.sixes}", fontFamily = MonoFontFamily, fontSize = 11.sp, color = StadiumColors.TextSecondary, textAlign = TextAlign.End, modifier = Modifier.width(34.dp))
+                                Text(sr, fontFamily = MonoFontFamily, fontSize = 11.sp, color = StadiumColors.TextMuted, textAlign = TextAlign.End, modifier = Modifier.width(42.dp))
+                            }
+                            HorizontalDivider(color = Color.White.copy(alpha = 0.06f))
+                        }
+                    } else {
+                        Row(modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
+                            Text("Bowler", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = StadiumColors.TextMuted, modifier = Modifier.weight(1.8f))
+                            Text("O", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = StadiumColors.TextMuted, textAlign = TextAlign.End, modifier = Modifier.width(34.dp))
+                            Text("R", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = StadiumColors.TextMuted, textAlign = TextAlign.End, modifier = Modifier.width(32.dp))
+                            Text("W", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = StadiumColors.TextMuted, textAlign = TextAlign.End, modifier = Modifier.width(28.dp))
+                            Text("Dots", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = StadiumColors.TextMuted, textAlign = TextAlign.End, modifier = Modifier.width(34.dp))
+                            Text("Econ", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = StadiumColors.TextMuted, textAlign = TextAlign.End, modifier = Modifier.width(42.dp))
+                        }
+                        HorizontalDivider(color = StadiumColors.BorderSubtle)
+                        state.bowlerStats.forEach { stat ->
+                            val isActive = stat.bowler.id == state.activeBowler.id
+                            val ov = "${stat.balls / 6}.${stat.balls % 6}"
+                            val ec = if (stat.balls > 0) String.format(Locale.US, "%.1f", (stat.runsConceded.toDouble() / stat.balls) * 6.0) else "0.0"
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = if (isActive) "${stat.bowler.name} *" else stat.bowler.name,
+                                    fontFamily = BodyFontFamily,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (isActive) StadiumColors.AmberGold else Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1.8f).padding(end = 6.dp)
+                                )
+                                Text(ov, fontFamily = MonoFontFamily, fontSize = 12.sp, color = StadiumColors.TextSecondary, textAlign = TextAlign.End, modifier = Modifier.width(34.dp))
+                                Text("${stat.runsConceded}", fontFamily = MonoFontFamily, fontSize = 12.sp, color = Color.White, textAlign = TextAlign.End, modifier = Modifier.width(32.dp))
+                                Text("${stat.wickets}", fontFamily = MonoFontFamily, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = StadiumColors.AmberGold, textAlign = TextAlign.End, modifier = Modifier.width(28.dp))
+                                Text("${stat.dots}", fontFamily = MonoFontFamily, fontSize = 12.sp, color = StadiumColors.Emerald, textAlign = TextAlign.End, modifier = Modifier.width(34.dp))
+                                Text(ec, fontFamily = MonoFontFamily, fontSize = 12.sp, color = StadiumColors.TextSecondary, textAlign = TextAlign.End, modifier = Modifier.width(42.dp))
+                            }
+                            HorizontalDivider(color = Color.White.copy(alpha = 0.06f))
+                        }
+                    }
+                }
+
+                // Footer
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(StadiumColors.FooterDark)
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        onClick = onOpenLeaderboard,
+                        shape = RoundedCornerShape(8.dp),
+                        color = StadiumColors.CardElevated,
+                        border = BorderStroke(1.dp, StadiumColors.BorderSubtle),
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(Icons.Filled.EmojiEvents, contentDescription = null, tint = StadiumColors.AmberGold, modifier = Modifier.size(16.dp))
+                            Text("Honors Board", fontFamily = BodyFontFamily, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                        }
+                    }
+
+                    Button(
+                        onClick = onClose,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = StadiumColors.TextPrimary,
+                            contentColor = Color(0xFF090D16)
+                        ),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.height(48.dp)
+                    ) {
+                        Text("Done", fontFamily = BodyFontFamily, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+}
+

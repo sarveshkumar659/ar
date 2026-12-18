@@ -43,6 +43,7 @@ object StadiumColors {
     val AmberCta = Color(0xFFF59E0B)
     val Emerald = Color(0xFF34D399)
     val EmeraldStrong = Color(0xFF10B981)
+    val SkyAccent = Color(0xFF38BDF8)
     val WicketRed = Color(0xFFDC2626)
     val RoseAlert = Color(0xFFFB7185)
     val TextPrimary = Color(0xFFF8FAFC)
